@@ -57,7 +57,7 @@ export default function Home() {
 
         <div className="content">
           <section className="welcome">
-            <div className="welcome-copy"><div className="eyebrow"><span /> TVOJ KREATIVNI PROSTOR</div><h1>Ideje dobijaju <em>glas</em></h1><p>Dobro došli u Digital Soul AI Studio — mesto gde tekst, glas i zvuk postaju gotovi kreativni projekti.</p><button className="primary-button" onClick={() => document.getElementById("studios")?.scrollIntoView({ behavior: "smooth" })}><Plus size={17} /> Započni novi projekat</button></div>
+            <div className="welcome-copy"><div className="eyebrow"><span /> TVOJ KREATIVNI PROSTOR</div><h1>Ideje dobijaju <em>glas</em></h1><p>Dobrodošli u Digital Soul Studio — mesto gde tekst, glas i zvuk postaju gotovi kreativni projekti.</p><button className="primary-button" onClick={() => document.getElementById("studios")?.scrollIntoView({ behavior: "smooth" })}><Plus size={17} /> Započni novi projekat</button></div>
             <div className="hero-art" aria-hidden="true"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="hero-disc"><AudioWaveform size={66} strokeWidth={1.1} /></div><span className="spark spark-a">✦</span><span className="spark spark-b">✧</span><span className="hero-caption">CREATE · INSPIRE · SHARE</span></div>
           </section>
 
