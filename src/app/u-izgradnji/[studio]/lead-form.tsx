@@ -7,13 +7,14 @@ export default function LeadForm({studio}:{studio:string}) {
   const [message,setMessage]=useState("");
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault();setStatus("sending");setMessage("");
-    const form=new FormData(event.currentTarget);
+    const formElement=event.currentTarget;
+    const form=new FormData(formElement);
     const payload={name:String(form.get("name")||""),email:String(form.get("email")||""),studio,message:String(form.get("message")||"")};
     try{
       const response=await fetch("/api/leads",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
       const result=await response.json();
       if(!response.ok) throw new Error(result.error||"Prijava trenutno nije poslata.");
-      setStatus("success");event.currentTarget.reset();
+      setStatus("success");formElement.reset();
     }catch(error){setStatus("error");setMessage(error instanceof Error?error.message:"Došlo je do greške. Pokušajte ponovo.");}
   }
   return <form className={styles.form} onSubmit={submit}>
