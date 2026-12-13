@@ -52,7 +52,7 @@ export default function Home() {
         <header className="topbar">
           <button className="mobile-menu" onClick={() => setMenuOpen(true)} aria-label="Otvori meni"><Menu /></button>
           <div className="breadcrumb">Digital Soul <span>/</span> Pregled</div>
-          <div className="top-actions"><button className="icon-button" aria-label="Pretraga"><Search size={18} /></button><button className="icon-button notification" aria-label="Obaveštenja"><Bell size={18} /></button><div className="top-avatar">DS</div></div>
+          <div className="top-actions"><a href="/za-kreatore" style={{ color: "var(--gold)", fontSize: 11, textDecoration: "none", marginRight: 8 }}>Za kreatore</a><button className="icon-button" aria-label="Pretraga"><Search size={18} /></button><button className="icon-button notification" aria-label="Obaveštenja"><Bell size={18} /></button><div className="top-avatar">DS</div></div>
         </header>
 
         <div className="content">
@@ -73,7 +73,7 @@ export default function Home() {
           </section>
 
           <section className="bottom-note"><div className="note-icon"><Headphones size={20} /></div><div><strong>Jedna platforma. Mnogo kreativnih mogućnosti.</strong><p>Ovo je početna verzija radnog prostora. Funkcije će se uključivati postepeno, nakon povezivanja servisa i testiranja.</p></div></section>
-          <footer>© 2026 Digital Soul AI Studio <span>Stvaraj sa namerom.</span></footer>
+          <footer>© 2026 Digital Soul Studio <span>Stvaraj sa namerom.</span></footer>
         </div>
       </section>
     </main>
