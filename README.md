@@ -4,7 +4,7 @@ Premium audio-creation workspace for audiobooks, text-to-voice, music, meditatio
 
 ## Current status
 
-The repository contains the initial Next.js dashboard and architecture foundation. Studio cards are intentionally marked as coming soon; provider integrations and production workflows are not active yet.
+The repository contains the initial Next.js dashboard and architecture foundation. Most studios are marked as coming soon. Voice Lab has a private, preview-only proof of concept; the public production workflows remain inactive.
 
 ## Stack
 
@@ -44,3 +44,21 @@ Open http://localhost:3000.
 5. Meditation, Music and Podcast studios
 6. Audio editing, exports and billing
 7. Owner administration and operational monitoring
+
+
+## Private Voice Lab preview
+
+Open `/voice-lab` from the dashboard. The generator stays locked unless the following server-side variables are configured in Vercel for Preview (or local .env.local):
+
+- `ELEVENLABS_VOICE_ID`: existing authorized voice ID. Do not commit the real ID.
+- `ELEVENLABS_API_KEY`: a separate restricted API key with Text to Speech permission and a small credit quota. Never put this key into a client form.
+- `STUDIO_OWNER_ACCESS_CODE`: a randomly generated private code (24–256 characters). Set this independently of the provider key and enter it into the Voice Lab form. Do not share or commit the code.
+
+Redeploy the preview after updating environment settings. The endpoint is disabled on Vercel Production, checks the owner code before calling the provider, accepts up to 1000 characters per request, and uses the server-configured voice with Eleven v3 for Serbian speech. Generated audio is not saved to a database; download it before leaving the page. Provider requests consume credits. This is not public-user authentication or durable application rate limiting; implement account authentication, a credit ledger, abuse protection and persistent projects before enabling for customers.
+
+Mock API/security tests (Node.js 22.13+):
+```bash
+node --experimental-strip-types --test tests/voice-route.test.mjs
+```
+
+These tests do not use real credentials or generate paid audio.
