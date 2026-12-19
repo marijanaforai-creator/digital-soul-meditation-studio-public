@@ -11,7 +11,7 @@ The repository contains the initial Next.js dashboard and architecture foundatio
 - Next.js 15 App Router
 - React 19
 - TypeScript
-- Supabase (planned for authentication and database)
+- Supabase Auth (email/password); database projects and credits planned
 - Vercel (deployment target)
 
 ## Local development
@@ -48,10 +48,11 @@ Open http://localhost:3000.
 
 ## Private Voice Lab preview
 
-Open `/voice-lab` from the dashboard. The generator stays locked unless the following server-side variables are configured in Vercel for Preview (or local .env.local):
+Open `/voice-lab` from the dashboard as the verified owner account. The generator stays locked unless the following server-side variables are configured in Vercel for Preview (or local .env.local):
 
 - `ELEVENLABS_VOICE_ID`: existing authorized voice ID. Do not commit the real ID.
 - `ELEVENLABS_API_KEY`: a separate restricted API key with Text to Speech permission and a small credit quota. Never put this key into a client form.
+- `STUDIO_OWNER_USER_ID`: exact authenticated Supabase user UUID for the owner (only set after verifying ownership in Authentication > Users).
 - `STUDIO_OWNER_ACCESS_CODE`: a randomly generated private code (24–256 characters). Set this independently of the provider key and enter it into the Voice Lab form. Do not share or commit the code.
 
 Redeploy the preview after updating environment settings. The endpoint is disabled on Vercel Production, checks the owner code before calling the provider, accepts up to 1000 characters per request, and uses the server-configured voice with Eleven v3 for Serbian speech. Generated audio is not saved to a database; download it before leaving the page. Provider requests consume credits. This is not public-user authentication or durable application rate limiting; implement account authentication, a credit ledger, abuse protection and persistent projects before enabling for customers.
@@ -65,4 +66,13 @@ These tests do not use real credentials or generate paid audio.
 
 ## Membership preview
 
-The `/paketi` page presents proposed FREE, BASIC and PRO tiers and a feature comparison. It is linked from the creator landing page and the dashboard. This is an informational proposal with no active registration, subscription checkout, prices, credit entitlement or public voice access. Confirm package contents and limits before connecting billing and enforcing plan entitlements.
+The `/paketi` page presents proposed FREE, BASIC and PRO tiers and a feature comparison. It is linked from the creator landing page and the dashboard. This is an informational proposal with no active subscription checkout, prices, credit entitlement or public voice access. Registration is introduced through Supabase Auth. Confirm package contents and limits before connecting billing and enforcing plan entitlements.
+
+## Authentication preview
+
+- Visitors see the public landing page and membership comparison; register at `/registracija` and sign in at `/prijava`. `/radni-prostor` requires verified Supabase Auth. The dashboard does not grant credits or enable public generation.
+- Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in Preview environment variables. Keep privileged Supabase keys and database passwords server-side; authentication does not require them.
+- Configure Supabase Authentication > URL Configuration: use the stable preview branch URL as Site URL and allow its exact `/auth/confirm` URL for email confirmation. If necessary set `STUDIO_AUTH_ORIGIN` to the same URL (without a trailing path). By default PKCE email confirmation works in the browser where registration started.
+- Optional cross-browser confirmation: set the Confirm signup email template link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`. The route supports both the default PKCE exchange and email token verification.
+- The dashboard is protected by server-side user validation. The private Voice Lab additionally checks the configured owner user ID plus the original private access code. No public generation or billing is enabled.
+- Supabase's built-in Auth user records are sufficient for sign-up. Persistent projects, credit ledger, RLS policies, lead storage and billing must be implemented and tested before enabling paid generation. The existing early-access lead SQL is independent and has not been applied by these changes.

@@ -14,15 +14,15 @@ const studios = [
 export default function CreatorsPage() {
   return <main className={styles.page}>
     <header className={styles.header}>
-      <Link href="/" className={styles.brand}><span className={styles.brandIcon}><AudioWaveform size={21}/></span><span><b>Digital Soul</b><small>CREATIVE STUDIO</small></span></Link>
-      <nav><a href="#studios">Studiji</a><a href="#how">Kako funkcioniše</a><Link className={styles.navPlans} href="/paketi">Paketi</Link><a className={styles.navCta} href="#contact">Prijavi interesovanje <ArrowUpRight size={15}/></a></nav>
+      <Link href="/za-kreatore" className={styles.brand}><span className={styles.brandIcon}><AudioWaveform size={21}/></span><span><b>Digital Soul</b><small>CREATIVE STUDIO</small></span></Link>
+      <nav><a href="#studios">Studiji</a><a href="#how">Kako funkcioniše</a><Link className={styles.navPlans} href="/paketi">Paketi</Link><Link className={styles.navCta} href="/prijava">Prijavi se <ArrowUpRight size={15}/></Link></nav>
     </header>
     <section className={styles.hero}>
       <div className={styles.heroCopy}>
         <div className={styles.eyebrow}><Sparkles size={13}/> KREATIVNA PLATFORMA ZA STVARAOCE</div>
         <h1>Od prve ideje do <em>gotovog zvuka</em></h1>
         <p>Jedan kreativni prostor za tekst, glas i audio projekte. Digital Soul Studio razvijamo za autore, edukatore, trenere, terapeute i sve koji žele da svoje ideje pretvore u sadržaj.</p>
-        <div className={styles.actions}><a className={styles.primary} href="#contact">Zatraži rani pristup <ArrowUpRight size={16}/></a><a className={styles.secondary} href="#studios">Istraži studije</a></div>
+        <div className={styles.actions}><Link className={styles.primary} href="/registracija">Otvori nalog <ArrowUpRight size={16}/></Link><a className={styles.secondary} href="#studios">Istraži studije</a></div>
         <div className={styles.trust}><span><ShieldCheck size={15}/> Razvoj uz pažnju na prava i saglasnosti</span><span><Clock3 size={15}/> Funkcije se uvode postepeno</span></div>
       </div>
       <div className={styles.preview} aria-label="Ilustrativni prikaz Digital Soul Studio interfejsa">
@@ -40,6 +40,6 @@ export default function CreatorsPage() {
     <section className={styles.planPreview}><div><div className={styles.eyebrow}>PAKETI I ČLANSTVO</div><h2>Pronađi svoj nivo stvaranja</h2><p>Upoznaj planirane FREE, BASIC i PRO pakete. Cene i konačni limiti biće objavljeni nakon testiranja.</p></div><Link href="/paketi" className={styles.secondary}>Pogledaj pakete <ArrowUpRight size={16}/></Link></section>
     <section className={styles.how} id="how"><div><div className={styles.eyebrow}>JASNO I POSTEPENO</div><h2>Platforma raste zajedno sa zajednicom</h2></div><div className={styles.steps}><article><b>01</b><h3>Upoznaj studije</h3><p>Izaberi alat koji odgovara tvojoj ideji i pogledaj šta pripremamo.</p></article><article><b>02</b><h3>Pošalji interesovanje</h3><p>Reci nam šta želiš da kreiraš i ostavi kontakt za obaveštenje.</p></article><article><b>03</b><h3>Prati razvoj</h3><p>Javićemo se kada bude dostupna prilika za testiranje ili rani pristup.</p></article></div></section>
     <section className={styles.contact} id="contact"><div><div className={styles.eyebrow}>BUDI MEĐU PRVIMA</div><h2>Prijavi interesovanje za Digital Soul Studio</h2><p>Izaberi studio koji te zanima. Na stranici studija nalazi se kratka forma za prijavu.</p></div><a className={styles.primary} href="/u-izgradnji/meditation">Pošalji prijavu <ArrowUpRight size={16}/></a></section>
-    <footer className={styles.footer}><Link href="/" className={styles.brand}><span className={styles.brandIcon}><AudioWaveform size={18}/></span><span><b>Digital Soul</b><small>CREATIVE STUDIO</small></span></Link><span>© 2026 Digital Soul Studio · Stvaraj sa namerom.</span></footer>
+    <footer className={styles.footer}><Link href="/za-kreatore" className={styles.brand}><span className={styles.brandIcon}><AudioWaveform size={18}/></span><span><b>Digital Soul</b><small>CREATIVE STUDIO</small></span></Link><span>© 2026 Digital Soul Studio · Stvaraj sa namerom.</span></footer>
   </main>;
 }

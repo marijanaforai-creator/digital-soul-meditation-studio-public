@@ -5,7 +5,7 @@ import styles from "./page.module.css";
 
 export const metadata: Metadata = {
   title: "Paketi i članstvo — Digital Soul Studio",
-  description: "Uporedi planirane FREE, BASIC i PRO pakete Digital Soul Studio. Registracija, cene i naplata još nisu aktivirane."
+  description: "Uporedi planirane FREE, BASIC i PRO pakete Digital Soul Studio. Registracija omogućava pristup radnom prostoru; paketi i naplata još nisu aktivirani."
 };
 
 const plans = [
@@ -29,14 +29,14 @@ export default function PlansPage() {
   return <main className={styles.page}>
     <header className={styles.header}>
       <Link href="/za-kreatore" className={styles.brand}><span className={styles.brandMark}><AudioWaveform size={22}/></span><span><strong>Digital Soul</strong><small>CREATIVE STUDIO</small></span></Link>
-      <nav aria-label="Glavni meni"><Link href="/za-kreatore#studios">Studiji</Link><Link href="/paketi" className={styles.current} aria-current="page">Paketi</Link><Link href="/" className={styles.workspaceLink}>Radni prostor <ArrowUpRight size={15}/></Link></nav>
+      <nav aria-label="Glavni meni"><Link href="/za-kreatore#studios">Studiji</Link><Link href="/paketi" className={styles.current} aria-current="page">Paketi</Link><Link href="/prijava" className={styles.workspaceLink}>Prijavi se <ArrowUpRight size={15}/></Link></nav>
     </header>
     <div className={styles.content}>
       <section className={styles.intro}>
         <div className={styles.eyebrow}>PAKETI I ČLANSTVO</div>
         <h1>Prostor za tvoje ideje, <em>na tvom nivou</em></h1>
         <p>Od prve naracije do kompletnog audio projekta. Uporedi planirane mogućnosti i pronađi paket koji odgovara tvom načinu rada.</p>
-        <div className={styles.notice}><Clock3 size={17}/><span>Paketi su u pripremi. Konačne cene, količine kredita i dostupne funkcije biće potvrđene pre otvaranja registracije i naplate.</span></div>
+        <div className={styles.notice}><Clock3 size={17}/><span>Paketi su u pripremi. Konačne cene, količine kredita i dostupne funkcije biće potvrđene pre aktivacije paketa i naplate.</span></div>
       </section>
       <section className={styles.cards} aria-label="Planirani paketi članstva">
         {plans.map(({name,title,description,price,period,icon:Icon,features})=><article className={`${styles.card} ${name === "BASIC" ? styles.basic : ""}`} key={name}>
@@ -63,7 +63,7 @@ export default function PlansPage() {
         <div><div className={styles.infoIcon}><Mic2 size={24}/></div><h2>Svaki glas ima vlasnika</h2><p>Planiramo izbor dozvoljenih AI glasova i kasnije kloniranje sopstvenog glasa uz potvrdu prava i saglasnost. Privatni glas osnivačice nije deo korisničkih paketa.</p></div>
         <div><div className={styles.infoIcon}><AudioWaveform size={24}/></div><h2>Kako će raditi krediti</h2><p>Krediti će se koristiti pri generisanju glasa i zvuka. Pre aktivacije paketa, korisnik će moći da vidi cenu, raspoložive kredite i ograničenja svog plana.</p></div>
       </section>
-      <div className={styles.bottom}><div><h2>Upoznaj kreativne studije</h2><p>Pogledaj koje alate pripremamo dok razvijamo korisničke naloge i članstvo.</p></div><Link href="/za-kreatore#studios" className={styles.button}>Pogledaj studije <ArrowUpRight size={17}/></Link></div>
+      <div className={styles.bottom}><div><h2>Upoznaj kreativne studije</h2><p>Pogledaj koje alate pripremamo dok razvijamo članstvo i funkcije generisanja.</p></div><Link href="/za-kreatore#studios" className={styles.button}>Pogledaj studije <ArrowUpRight size={17}/></Link></div>
       <footer className={styles.footer}>© 2026 Digital Soul Studio</footer>
     </div>
   </main>;

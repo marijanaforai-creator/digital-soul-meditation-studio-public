@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { POST } from "../src/app/api/voice/route.ts";
+import { generateVoice as POST } from "../src/lib/voice/generate.ts";
 
 const code = "test-only-access-code-123456789";
 const originalFetch = globalThis.fetch;
