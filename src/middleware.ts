@@ -27,4 +27,4 @@ export async function middleware(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ["/", "/prijava", "/registracija", "/radni-prostor/:path*", "/voice-lab", "/api/voice"] };
+export const config = { matcher: ["/", "/prijava", "/registracija", "/radni-prostor/:path*", "/voice-lab", "/api/voice", "/meditation-studio", "/api/meditation"] };

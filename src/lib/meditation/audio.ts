@@ -1,0 +1,87 @@
+export type AudioPart = {type:"speech";buffer:AudioBuffer}|{type:"silence";seconds:number};
+export type MixSettings={duration:number;speed:number;reverb:number;echo:number;decay:number;voiceLevel:number;musicLevel:number;fadeIn:number;fadeOut:number;duck:boolean;intro:number;outro:number};
+export const DEFAULT_MIX:MixSettings={duration:3,speed:1,reverb:12,echo:0,decay:2,voiceLevel:100,musicLevel:15,fadeIn:4,fadeOut:8,duck:true,intro:2,outro:5};
+
+export async function decodeAudio(data: ArrayBuffer) {
+  const ctx=new AudioContext();
+  try {return await ctx.decodeAudioData(data);}
+  finally {await ctx.close();}
+}
+function impulse(ctx:OfflineAudioContext,seconds:number){
+  const length=Math.ceil(ctx.sampleRate*seconds),buffer=ctx.createBuffer(2,length,ctx.sampleRate);
+  let seed=123456;
+  for(let c=0;c<2;c++){const data=buffer.getChannelData(c);for(let i=0;i<length;i++){seed=(Math.imul(seed,1664525)+1013904223)|0;data[i]=(seed/2147483648)*Math.pow(1-i/length,2.5);}}
+  return buffer;
+}
+export function audioBufferToWav(buffer:Pick<AudioBuffer,"numberOfChannels"|"length"|"sampleRate"|"getChannelData">) {
+  const {numberOfChannels:channels,length,sampleRate:rate}=buffer;
+  const block=channels*2, size=length*block, bytes=new ArrayBuffer(44+size), view=new DataView(bytes);
+  const ascii=(offset:number,s:string)=>{for(let i=0;i<s.length;i++)view.setUint8(offset+i,s.charCodeAt(i));};
+  ascii(0,"RIFF");view.setUint32(4,36+size,true);ascii(8,"WAVE");ascii(12,"fmt ");view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,channels,true);view.setUint32(24,rate,true);view.setUint32(28,rate*block,true);view.setUint16(32,block,true);view.setUint16(34,16,true);ascii(36,"data");view.setUint32(40,size,true);
+  const data=Array.from({length:channels},(_,c)=>buffer.getChannelData(c));let peak=0;
+  for(const samples of data)for(let i=0;i<length;i++)peak=Math.max(peak,Math.abs(samples[i]));
+  // Attenuate only when needed, to keep the chosen narration/music loudness ratio.
+  const gain=peak>.95?.95/peak:1;let off=44;
+  for(let i=0;i<length;i++)for(let c=0;c<channels;c++){const x=Math.max(-1,Math.min(1,data[c][i]*gain));view.setInt16(off,x<0?x*32768:x*32767,true);off+=2;}
+  return new Blob([bytes],{type:"audio/wav"});
+}
+function loopMusic(buffer:AudioBuffer){
+  // Crossfade the original tail into its head, so repeating the bed avoids clicks.
+  const frames=Math.floor(Math.min(1.5,buffer.duration/4)*buffer.sampleRate);
+  if(frames<2)return buffer;
+  const length=buffer.length-frames;
+  const loop=new AudioBuffer({length,numberOfChannels:buffer.numberOfChannels,sampleRate:buffer.sampleRate});
+  for(let c=0;c<buffer.numberOfChannels;c++){
+    const src=buffer.getChannelData(c),dst=loop.getChannelData(c);
+    dst.set(src.subarray(frames));
+    for(let i=0;i<frames;i++){
+      const fade=i/(frames-1);const offset=length-frames+i;
+      dst[offset]=src[buffer.length-frames+i]*Math.cos(fade*Math.PI/2)+src[i]*Math.sin(fade*Math.PI/2);
+    }
+  }
+  return loop;
+}
+export function getMixDuration(parts:AudioPart[],settings:MixSettings){
+  const voice=parts.reduce((total,p)=>total+(p.type==="silence"?p.seconds:p.buffer.duration/settings.speed),0);
+  const tail=Math.max(settings.outro,(settings.reverb>0&&settings.echo>-100)?settings.decay+1:1);
+  return Math.max(settings.duration*60,settings.intro+voice+tail);
+}
+export async function renderMix(parts:AudioPart[],music:AudioBuffer|null,settings:MixSettings){
+  if(!parts.some(p=>p.type==="speech"))throw new Error("Prvo učitaj ili generiši naraciju.");
+  const duration=getMixDuration(parts,settings);
+  if(duration>2100)throw new Error("Miks je duži od 35 minuta. Podeli ga na dva dela.");
+  // For longer projects, reduce memory pressure without resampling short exports.
+  const rate=duration<=600?44100:32000;
+  const ctx=new OfflineAudioContext(2,Math.ceil(duration*rate),rate);
+  const voice=ctx.createGain(),comp=ctx.createDynamicsCompressor(),master=ctx.createGain();
+  voice.gain.value=settings.voiceLevel/100;master.gain.value=.88;comp.threshold.value=-10;comp.knee.value=12;comp.ratio.value=3;comp.attack.value=.004;comp.release.value=.24;
+  voice.connect(comp);comp.connect(master);master.connect(ctx.destination);
+  const echo=Math.max(0,settings.echo)/100,reverb=settings.reverb/100*(1-Math.max(0,-settings.echo)/100);
+  let convolver:ConvolverNode|null=null,delay:DelayNode|null=null;
+  if(reverb>0){convolver=ctx.createConvolver();convolver.buffer=impulse(ctx,settings.decay);const gain=ctx.createGain();gain.gain.value=reverb*.55;convolver.connect(gain);gain.connect(voice);}
+  if(echo>0){delay=ctx.createDelay(2);delay.delayTime.value=.42;const gain=ctx.createGain(),feedback=ctx.createGain();gain.gain.value=echo*.48;feedback.gain.value=Math.min(.5,echo*1.35);delay.connect(gain);gain.connect(voice);delay.connect(feedback);feedback.connect(delay);}
+  let start=settings.intro;
+  const windows:{start:number;end:number}[]=[];
+  for(const part of parts){
+    if(part.type==="silence"){start+=part.seconds;continue;}
+    const source=ctx.createBufferSource();source.buffer=part.buffer;source.playbackRate.value=settings.speed;source.connect(voice);if(convolver)source.connect(convolver);if(delay)source.connect(delay);
+    const end=start+part.buffer.duration/settings.speed;source.start(start);windows.push({start,end});start=end;
+  }
+  if(music){
+    const bed=ctx.createBufferSource(),gain=ctx.createGain(),volume=ctx.createGain(),duck=ctx.createGain();
+    bed.buffer=music.duration < duration?loopMusic(music):music;bed.loop=true;bed.connect(gain);gain.connect(duck);duck.connect(volume);volume.connect(comp);volume.gain.value=settings.musicLevel/100;
+    const fadeIn=Math.min(settings.fadeIn,duration/3),fadeOut=Math.min(settings.fadeOut,duration/3);
+    gain.gain.setValueAtTime(fadeIn?0:1,0);if(fadeIn)gain.gain.linearRampToValueAtTime(1,fadeIn);
+    gain.gain.setValueAtTime(1,duration-Math.max(.02,fadeOut));gain.gain.linearRampToValueAtTime(0,duration);
+    duck.gain.value=1;
+    if(settings.duck){
+      // Keep automation sorted and merge adjacent speech windows to avoid rapid pumping.
+      const merged:{start:number;end:number}[]=[];
+      for(const w of windows){const last=merged[merged.length-1];if(last&&w.start-last.end<.6)last.end=w.end;else merged.push({...w});}
+      for(const w of merged){duck.gain.setTargetAtTime(.38,Math.max(0,w.start-.15),.08);duck.gain.setTargetAtTime(1,w.end,.45);}
+    }
+    bed.start(0);bed.stop(duration);
+  }
+  const rendered=await ctx.startRendering();
+  return {blob:audioBufferToWav(rendered),seconds:rendered.duration,rate};
+}

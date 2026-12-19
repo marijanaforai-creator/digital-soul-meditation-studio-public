@@ -41,6 +41,7 @@ export default function Workspace({ email, owner, logoutError }: { email: string
             const Icon = item.icon;
             return <a className={item.active ? "nav-item active" : "nav-item"} href={item.href ?? "#"} key={item.label} onClick={(e) => { if (!item.href) e.preventDefault(); }}><Icon size={18} /><span>{item.label}</span>{item.active && <span className="active-dot" />}</a>;
           })}
+          {owner && <a className="nav-item" href="/meditation-studio"><Waves size={18}/><span>Meditation Studio</span></a>}
           {owner && <a className="nav-item" href="/voice-lab"><Mic2 size={18}/><span>Privatni Voice Lab</span></a>}
         </nav>
         <div className="sidebar-bottom">
@@ -71,7 +72,7 @@ export default function Workspace({ email, owner, logoutError }: { email: string
 
           <section className="studio-section" id="studios">
             <div className="section-heading"><div><div className="eyebrow">ISTRAŽI MOGUĆNOSTI</div><h2>Tvoji kreativni studiji</h2><p>Izaberi prostor u kome želiš da stvaraš.</p></div><button className="text-button">Svi alati <ArrowUpRight size={16} /></button></div>
-            <div className="studio-grid">{studios.map((studio) => { const Icon = studio.icon; return <article className="studio-card" key={studio.title}><div className="studio-icon"><Icon size={21} /></div><span className="studio-tag">{studio.title === "Voice Lab" && owner ? "Privatna proba" : studio.tag}</span><h3>{studio.title}</h3><p>{studio.description}</p>{studio.title === "Voice Lab" && owner ? <a href="/voice-lab" className="card-foot" style={{color:"var(--gold2)",textDecoration:"none"}}><span>Otvori privatni studio</span><ArrowUpRight size={17}/></a> : <div className="card-foot"><span>U pripremi</span><ArrowUpRight size={17} /></div>}</article>; })}</div>
+            <div className="studio-grid">{studios.map((studio) => { const Icon = studio.icon; return <article className="studio-card" key={studio.title}><div className="studio-icon"><Icon size={21} /></div><span className="studio-tag">{(studio.title === "Voice Lab" || studio.title === "Meditation Studio") && owner ? "Privatna proba" : studio.tag}</span><h3>{studio.title}</h3><p>{studio.description}</p>{(studio.title === "Voice Lab" || studio.title === "Meditation Studio") && owner ? <a href={studio.title === "Meditation Studio" ? "/meditation-studio" : "/voice-lab"} className="card-foot" style={{color:"var(--gold2)",textDecoration:"none"}}><span>Otvori privatni studio</span><ArrowUpRight size={17}/></a> : <div className="card-foot"><span>U pripremi</span><ArrowUpRight size={17} /></div>}</article>; })}</div>
           </section>
 
           <section className="bottom-note"><div className="note-icon"><Headphones size={20} /></div><div><strong>Jedna platforma. Mnogo kreativnih mogućnosti.</strong><p>Ovo je početna verzija radnog prostora. Funkcije će se uključivati postepeno, nakon povezivanja servisa i testiranja.</p></div></section>
