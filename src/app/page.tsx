@@ -19,7 +19,7 @@ const studios = [
 const navigation = [
   { label: "Pregled", icon: LayoutDashboard, active: true },
   { label: "Moji projekti", icon: FolderKanban },
-  { label: "Plan i krediti", icon: CreditCard },
+  { label: "Paketi i krediti", icon: CreditCard, href: "/paketi" },
   { label: "Podešavanja", icon: Settings }
 ];
 
@@ -38,7 +38,7 @@ export default function Home() {
         <nav className="side-nav">
           {navigation.map((item) => {
             const Icon = item.icon;
-            return <a className={item.active ? "nav-item active" : "nav-item"} href="#" key={item.label} onClick={(e) => e.preventDefault()}><Icon size={18} /><span>{item.label}</span>{item.active && <span className="active-dot" />}</a>;
+            return <a className={item.active ? "nav-item active" : "nav-item"} href={item.href ?? "#"} key={item.label} onClick={(e) => { if (!item.href) e.preventDefault(); }}><Icon size={18} /><span>{item.label}</span>{item.active && <span className="active-dot" />}</a>;
           })}
           <a className="nav-item" href="/voice-lab"><Mic2 size={18}/><span>Voice Lab</span></a>
         </nav>

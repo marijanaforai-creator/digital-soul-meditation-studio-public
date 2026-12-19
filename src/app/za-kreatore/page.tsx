@@ -15,7 +15,7 @@ export default function CreatorsPage() {
   return <main className={styles.page}>
     <header className={styles.header}>
       <Link href="/" className={styles.brand}><span className={styles.brandIcon}><AudioWaveform size={21}/></span><span><b>Digital Soul</b><small>CREATIVE STUDIO</small></span></Link>
-      <nav><a href="#studios">Studiji</a><a href="#how">Kako funkcioniše</a><a className={styles.navCta} href="#contact">Prijavi interesovanje <ArrowUpRight size={15}/></a></nav>
+      <nav><a href="#studios">Studiji</a><a href="#how">Kako funkcioniše</a><Link className={styles.navPlans} href="/paketi">Paketi</Link><a className={styles.navCta} href="#contact">Prijavi interesovanje <ArrowUpRight size={15}/></a></nav>
     </header>
     <section className={styles.hero}>
       <div className={styles.heroCopy}>
@@ -37,6 +37,7 @@ export default function CreatorsPage() {
     <section className={styles.section} id="studios"><div className={styles.sectionIntro}><div className={styles.eyebrow}>JEDAN PROSTOR · VIŠE MOGUĆNOSTI</div><h2>Izaberi svoj kreativni studio</h2><p>Svaki studio ima svoju namenu. Klikni na karticu da vidiš status razvoja i pošalješ nam interesovanje.</p></div>
       <div className={styles.grid}>{studios.map(({slug,title,description,icon:Icon})=><Link href={`/u-izgradnji/${slug}`} className={styles.card} key={slug}><span className={styles.cardIcon}><Icon size={21}/></span><span className={styles.status}>U IZGRADNJI</span><h3>{title}</h3><p>{description}</p><span className={styles.cardFoot}>Pogledaj detalje <ArrowUpRight size={16}/></span></Link>)}</div>
     </section>
+    <section className={styles.planPreview}><div><div className={styles.eyebrow}>PAKETI I ČLANSTVO</div><h2>Pronađi svoj nivo stvaranja</h2><p>Upoznaj planirane FREE, BASIC i PRO pakete. Cene i konačni limiti biće objavljeni nakon testiranja.</p></div><Link href="/paketi" className={styles.secondary}>Pogledaj pakete <ArrowUpRight size={16}/></Link></section>
     <section className={styles.how} id="how"><div><div className={styles.eyebrow}>JASNO I POSTEPENO</div><h2>Platforma raste zajedno sa zajednicom</h2></div><div className={styles.steps}><article><b>01</b><h3>Upoznaj studije</h3><p>Izaberi alat koji odgovara tvojoj ideji i pogledaj šta pripremamo.</p></article><article><b>02</b><h3>Pošalji interesovanje</h3><p>Reci nam šta želiš da kreiraš i ostavi kontakt za obaveštenje.</p></article><article><b>03</b><h3>Prati razvoj</h3><p>Javićemo se kada bude dostupna prilika za testiranje ili rani pristup.</p></article></div></section>
     <section className={styles.contact} id="contact"><div><div className={styles.eyebrow}>BUDI MEĐU PRVIMA</div><h2>Prijavi interesovanje za Digital Soul Studio</h2><p>Izaberi studio koji te zanima. Na stranici studija nalazi se kratka forma za prijavu.</p></div><a className={styles.primary} href="/u-izgradnji/meditation">Pošalji prijavu <ArrowUpRight size={16}/></a></section>
     <footer className={styles.footer}><Link href="/" className={styles.brand}><span className={styles.brandIcon}><AudioWaveform size={18}/></span><span><b>Digital Soul</b><small>CREATIVE STUDIO</small></span></Link><span>© 2026 Digital Soul Studio · Stvaraj sa namerom.</span></footer>

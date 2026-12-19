@@ -62,3 +62,7 @@ node --experimental-strip-types --test tests/voice-route.test.mjs
 ```
 
 These tests do not use real credentials or generate paid audio.
+
+## Membership preview
+
+The `/paketi` page presents proposed FREE, BASIC and PRO tiers and a feature comparison. It is linked from the creator landing page and the dashboard. This is an informational proposal with no active registration, subscription checkout, prices, credit entitlement or public voice access. Confirm package contents and limits before connecting billing and enforcing plan entitlements.
