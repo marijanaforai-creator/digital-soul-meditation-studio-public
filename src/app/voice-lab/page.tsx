@@ -36,7 +36,7 @@ export default async function VoiceLab() {
           <p>Postojeći ElevenLabs klon glasa</p>
           <dl className={styles.details}>
             <div><dt>Glasovni profil</dt><dd>{voiceConfigured ? "Podešen" : "Nije podešen"}</dd></div>
-            <div><dt>Model</dt><dd>Eleven v3</dd></div>
+            <div><dt>Model</dt><dd>Eleven v3 / v4</dd></div>
             <div><dt>Jezik</dt><dd>Srpski</dd></div>
             <div><dt>Format</dt><dd>MP3</dd></div>
             <div><dt>Generisanje</dt><dd>{ready ? "Privatni pristup" : "Zaključano"}</dd></div>

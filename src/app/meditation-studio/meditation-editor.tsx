@@ -3,7 +3,9 @@
 import {useEffect,useRef,useState} from "react";
 import {AudioLines,Check,Download,FileAudio,Music2,Pause,RotateCcw,SlidersHorizontal,Sparkles,Upload,AudioWaveform,Mic2} from "lucide-react";
 import {DURATIONS,STYLES,MAX_SCRIPT,splitScript,suggestPauses,estimateSeconds,formatTime} from "@/lib/meditation/script";
-import {AudioPart,DEFAULT_MIX,MixSettings,decodeAudio,renderMix} from "@/lib/meditation/audio";
+import {AudioPart,DEFAULT_MIX,MixSettings,decodeAudio,renderMix,audioBufferToWav} from "@/lib/meditation/audio";
+import {VoiceControls,usePronunciationDictionary} from "@/components/voice-controls";
+import {DEFAULT_VOICE,applyPronunciation,voiceCacheKey,type VoiceOptions} from "@/lib/voice/pronunciation";
 import s from "./studio.module.css";
 
 type Ready={script:boolean;voice:boolean;music:boolean};
@@ -24,6 +26,14 @@ export default function MeditationEditor({ready}:{ready:Ready}){
   const locked=useRef(false),cancel=useRef(false),controller=useRef<AbortController|null>(null);
   const finalRef=useRef<HTMLTextAreaElement>(null),playerRef=useRef<HTMLAudioElement>(null);
   const speechCache=useRef(new Map<string,AudioBuffer>());
+  const [voiceOptions,setVoiceOptions]=useState<VoiceOptions>(DEFAULT_VOICE);
+  const dictionary=usePronunciationDictionary();
+  const [overrides,setOverrides]=useState<Record<string,string>>({});
+  const [segmentChoice,setSegmentChoice]=useState(0);
+  const [perSentence,setPerSentence]=useState(false);
+  const [segmentDraft,setSegmentDraft]=useState<{id:string;value:string}|null>(null);
+  const [segmentPreview,setSegmentPreview]=useState<{url:string;key:string;label:string}|null>(null);
+  useEffect(()=>()=>{if(segmentPreview)URL.revokeObjectURL(segmentPreview.url);},[segmentPreview]);
   const disabled=Boolean(busy),canPay=code.length>=24&&code.length<=256;
   useEffect(()=>()=>{if(music)URL.revokeObjectURL(music.url);},[music]);
   useEffect(()=>()=>{if(imported)URL.revokeObjectURL(imported.url);},[imported]);
@@ -60,10 +70,60 @@ export default function MeditationEditor({ready}:{ready:Ready}){
     updateScript(script.slice(0,start)+tag+script.slice(end));requestAnimationFrame(()=>{field.focus();field.setSelectionRange(start+tag.length,start+tag.length);});
   }
   let parts:ReturnType<typeof splitScript>=[],estimated=0,scriptError="";
-  try{parts=splitScript(script);estimated=estimateSeconds(script,settings.speed);}catch(e){scriptError=e instanceof Error?e.message:"Proveri skriptu.";}
+  try{parts=splitScript(script,perSentence);estimated=estimateSeconds(script,settings.speed);}catch(e){scriptError=e instanceof Error?e.message:"Proveri skriptu.";}
   const speech=parts.filter(p=>p.type==="speech");
-  const missing=speech.filter(p=>p.type==="speech"&&!speechCache.current.has(p.text)).length;
-  const voiceUsable=Boolean(imported)||(!scriptError&&speech.length>0&&(missing===0||(ready.voice&&canPay)));
+  const segments=speech.map((part,index)=>{
+    const id=JSON.stringify([index,part.text]);
+    const original=part.text;
+    const spoken=overrides[id]??applyPronunciation(original,dictionary.rules);
+    return {id,index,original,spoken,key:voiceCacheKey(index,original,spoken.trim(),voiceOptions)};
+  });
+  const selection=segments[Math.min(segmentChoice,Math.max(0,segments.length-1))];
+  const draft=selection&&(segmentDraft?.id===selection.id?segmentDraft.value:selection.spoken);
+  const draftValid=Boolean(draft?.trim())&&(draft?.length??0)<=1000;
+  const invalid=segments.filter(p=>!p.spoken.trim()||p.spoken.length>1000);
+  const missing=segments.filter(p=>!speechCache.current.has(p.key)).length;
+  const voiceUsable=Boolean(imported)||(!scriptError&&!invalid.length&&speech.length>0&&(missing===0||(ready.voice&&canPay)));
+  function changeVoiceOptions(next:VoiceOptions){setVoiceOptions(next);setSegmentPreview(null);dirty();}
+  function changeDictionary(){setSegmentPreview(null);dirty();}
+  function selectSegment(index:number){setSegmentChoice(index);setSegmentDraft(null);setSegmentPreview(null);}
+  function applySegmentCorrection(){
+    if(!selection||!draftValid||draft===undefined)return;
+    setOverrides(old=>({...old,[selection.id]:draft.trim()}));
+    setSegmentDraft(null);setSegmentPreview(null);dirty();
+    setStatus("Izgovor segmenta sačuvan. Originalna skripta ostaje ista.");
+  }
+  function resetSegmentCorrection(){
+    if(!selection)return;
+    setOverrides(old=>{const next={...old};delete next[selection.id];return next;});
+    setSegmentDraft(null);setSegmentPreview(null);dirty();
+  }
+  function previewBuffer(buffer:AudioBuffer,key:string,label:string){
+    const url=URL.createObjectURL(audioBufferToWav(buffer));
+    setSegmentPreview({url,key,label});
+  }
+  function listenSegment(){
+    if(!selection)return;
+    const buffer=speechCache.current.get(selection.key);
+    if(buffer)previewBuffer(buffer,selection.key,`Segment ${selection.index+1} · sačuvani glas`);
+  }
+  async function regenerateSegment(){
+    if(!ready.voice||!canPay||!selection||!draftValid||draft===undefined||imported||!begin(`Generišem samo segment ${selection.index+1}`))return;
+    const spoken=draft.trim();
+    const key=voiceCacheKey(selection.index,selection.original,spoken,voiceOptions);
+    try{
+      const response=await api("/api/voice",{text:spoken,...voiceOptions});
+      const buffer=await decodeAudio(await response.arrayBuffer());
+      if(cancel.current)return;
+      speechCache.current.set(key,buffer);
+      // Store the override only after a successful request so failure never destroys the last good take.
+      if(spoken!==selection.spoken.trim())setOverrides(old=>({...old,[selection.id]:spoken}));
+      setSegmentDraft(null);
+      previewBuffer(buffer,key,`Segment ${selection.index+1} · ${voiceOptions.model==="eleven_v4"?"Eleven v4":"Eleven v3"}`);
+      dirty();
+      setStatus("Samo odabrani segment je obnovljen. Preslušaj ga, pa napravi novi miks.");
+    }catch(e){report(e);}finally{end();}
+  }
   async function build(){
     if(!voiceUsable||!begin("Priprema završnog miksa"))return;
     try{
@@ -74,8 +134,9 @@ export default function MeditationEditor({ready}:{ready:Ready}){
         for(const part of parts){
           if(cancel.current)throw new Error("Radnja je zaustavljena.");
           if(part.type==="silence"){audioParts.push(part);continue;}
-          let buffer=speechCache.current.get(part.text);
-          if(!buffer){setBusy(`Glas: segment ${count+1} od ${speech.length}`);const r=await api("/api/voice",{text:part.text});buffer=await decodeAudio(await r.arrayBuffer());speechCache.current.set(part.text,buffer);}
+          const segment=segments[count];
+          let buffer=speechCache.current.get(segment.key);
+          if(!buffer){setBusy(`Glas: segment ${count+1} od ${speech.length}`);const r=await api("/api/voice",{text:segment.spoken.trim(),...voiceOptions});buffer=await decodeAudio(await r.arrayBuffer());speechCache.current.set(segment.key,buffer);}
           audioParts.push({type:"speech",buffer});count++;setVoiceProgress(count);
         }
       }
@@ -113,6 +174,28 @@ export default function MeditationEditor({ready}:{ready:Ready}){
         <div className={s.meta}><span>{script.length.toLocaleString("sr-RS")} / 24.000 znakova</span><span>Procena glasa i pauza: {formatTime(estimated)}</span></div>
         {scriptError&&<p className={s.error}>{scriptError}</p>}
         <div className={s.inset}><h3><Pause size={17}/> Precizne pauze</h3><p>Oznake u skripti postaju stvarna tišina između generisanih delova, ne izgovaraju se.</p><div className={s.row}><select aria-label="Trajanje pauze" value={pause} disabled={disabled} onChange={e=>setPause(Number(e.target.value))}>{[1,2,3,4,5,10,15,30,60].map(v=><option key={v} value={v}>{v} s</option>)}</select><button disabled={disabled} onClick={insertPause}>Umetni pauzu</button><button disabled={disabled||!script.trim()} onClick={()=>updateScript(suggestPauses(script,pause))}>Predloži pauze</button></div></div>
+        <VoiceControls options={voiceOptions} onOptions={changeVoiceOptions} dictionary={dictionary} onDictionary={changeDictionary} disabled={disabled}/>
+        <div className={s.inset}>
+          <h3><Mic2 size={17}/> Ispravi izgovor segmenta</h3>
+          <p>Izaberi deo skripte koji želiš da popraviš. Izmena utiče samo na odabrani zvučni segment; original ostaje nepromenjen.</p>
+          <label className={s.check}><input type="checkbox" checked={perSentence} disabled={disabled||Boolean(imported)} onChange={e=>{setPerSentence(e.target.checked);selectSegment(0);dirty();}}/> Podeli glas po rečenicama</label>
+          <p className={s.small}>Uključi pre prvog generisanja ako želiš da popravljaš pojedinačne rečenice. Promena podele posle generisanja može zahtevati nove AI zahteve.</p>
+          {imported?<p>Ukloni uvezeni snimak da bi koristila AI korekcije.</p>:segments.length>0&&selection?<div className={s.segmentEditor}>
+            <label>Segment za korekciju<select value={selection.index} disabled={disabled} onChange={e=>selectSegment(Number(e.target.value))}>{segments.map(seg=><option key={seg.id} value={seg.index}>{seg.index+1}. {seg.original.slice(0,65)}{seg.original.length>65?"…":""} {speechCache.current.has(seg.key)?"✓":""}</option>)}</select></label>
+            <p className={s.originalSegment}><strong>Original</strong> {selection.original}</p>
+            <label>Tekst za izgovor<textarea rows={4} value={draft??""} maxLength={1000} disabled={disabled} onChange={e=>setSegmentDraft({id:selection.id,value:e.target.value})}/></label>
+            <p className={s.small}>Probaj drugačiji fonetski zapis problematične reči. Rečnik se primenjuje na delove bez ručne korekcije. Sačuvaj izmenu ili generiši ovaj segment pre prelaska na drugi segment ili miks.</p>
+            <div className={s.row}>
+              <button disabled={disabled||!draftValid||draft===selection.spoken} onClick={applySegmentCorrection}>Sačuvaj korekciju</button>
+              <button disabled={disabled||!(selection.id in overrides)&&segmentDraft?.id!==selection.id} onClick={resetSegmentCorrection}>Vrati rečnik</button>
+              <button disabled={disabled||!speechCache.current.has(selection.key)} onClick={listenSegment}>Preslušaj segment</button>
+              <button className={s.primary} disabled={disabled||!draftValid||!ready.voice||!canPay} onClick={regenerateSegment}><Sparkles size={16}/> Generiši samo ovaj segment</button>
+            </div>
+            <p className={s.small}>Generisanje jednog segmenta koristi samo jedan novi AI zahtev. Novu verziju čujemo u okviru sledećeg miksa.</p>
+            {segmentPreview&&segmentPreview.key===selection.key&&<div className={s.track}><p>{segmentPreview.label}</p><audio key={segmentPreview.url} src={segmentPreview.url} controls preload="metadata"/></div>}
+          </div>:<p>Najpre unesi finalnu skriptu.</p>}
+          {invalid.length>0&&<p role="alert" className={s.error}>Korekcije u segmentima {invalid.map(p=>p.index+1).join(", ")} moraju imati 1–1000 znakova.</p>}
+        </div>
         <div className={s.inset}><h3><FileAudio size={17}/> Ili uvezi snimljenu naraciju</h3><p>Uvezeni glas koristi se umesto AI skripte. Pauze iz teksta ne menjaju već snimljen audio.</p><label className={s.upload}><Upload size={17}/> Izaberi audio<input type="file" accept="audio/*" disabled={disabled} onChange={e=>{void upload(e.target.files?.[0],"voice");e.target.value="";}}/></label>{imported&&<><p>{imported.name} · {formatTime(imported.buffer.duration)}</p><audio src={imported.url} controls preload="metadata"/><button disabled={disabled} onClick={()=>{setImported(null);dirty();}}>Ukloni snimak</button></>}</div>
       </section>
       <div className={s.right}>
@@ -139,7 +222,7 @@ export default function MeditationEditor({ready}:{ready:Ready}){
     </div>
     <section className={s.output}>
       <div className={s.cardHead}><span className={s.icon}><AudioLines size={24}/></span><div><h2>Finalna meditacija</h2><p>{imported?"Uvezeni glas":`${speech.length} govornih segmenata · ${missing} novih AI zahteva`} · cilj najmanje {settings.duration} min</p></div></div>
-      <p className={s.small}>Miks ne skraćuje sadržaj ako je naracija duža od cilja. Kraći snimak se dopunjava muzikom ili tišinom. Već generisani segmenti ostaju u memoriji dok je stranica otvorena, pa ih ne plaćaš ponovo kada promeniš efekte.</p>
+      <p className={s.small}>Miks ne skraćuje sadržaj ako je naracija duža od cilja. Kraći snimak se dopunjava muzikom ili tišinom. Već generisani segmenti ostaju u memoriji dok je stranica otvorena. Izmene efekata ne šalju nove AI zahteve; promene modela, stila ili izgovora mogu zahtevati novi glas za pogođene segmente.</p>
       <div className={s.row}>
         <button className={s.primary} disabled={disabled||!voiceUsable} onClick={build}><AudioWaveform size={18}/>{imported||missing===0?"Obradi i napravi miks":"Generiši glas i obradi"}</button>
         {disabled&&<button onClick={stop}>Zaustavi</button>}

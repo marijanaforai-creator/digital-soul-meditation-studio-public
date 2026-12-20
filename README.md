@@ -86,3 +86,9 @@ The owner can open `/meditation-studio` directly from the workspace. This restor
 - Music requests are limited to 30/60/120 seconds for private preview. The selected instrumental bed loops with a crossfade in longer mixes. Target duration is a minimum; a longer recording is never truncated. Export is 44.1 kHz for up to 10 minutes, 32 kHz for longer projects to reduce memory usage; maximum combined duration is 35 minutes. Playback-rate adjustment also affects pitch. Echo reduction applies only to added spatial effects, not to echo baked into an input recording.
 - Both AI providers are disabled in production and on non-owner accounts. No public credit ledger, billing, cloning of new voices, or cloud persistence is enabled yet.
 - Test using `node --experimental-strip-types --test tests/*.test.mjs`. The tests do not contact paid providers. Verify actual playback, long exports and provider capabilities on the preview before opening the studio to customers.
+
+### Serbian pronunciation controls
+
+The private Voice Lab and Meditation Studio offer an editable pronunciation dictionary (per browser, stored in localStorage), separate spoken text, voice model selection and supported stability/delivery options. The original script is never modified by pronunciation corrections. Eleven v3 remains the default; Eleven v4 is optional and may be unavailable for a particular provider account or voice. Spelling and delivery hints are best-effort, not guaranteed accent control.
+
+In Meditation Studio, choose sentence segmentation before generating if fine-grained corrections are needed. Select a segment, edit and save its spoken text, or explicitly regenerate just that segment. Other matching cached audio remains intact. Changing the model, segmentation, dictionary or source text can invalidate affected cache entries; the cache is not persistent. No live paid synthesis was used in automated tests.

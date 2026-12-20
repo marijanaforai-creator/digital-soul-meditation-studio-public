@@ -13,7 +13,10 @@ function authorized(provided: string, expected: string) {
   return timingSafeEqual(hash(provided), hash(expected));
 }
 
-async function readText(request: Request): Promise<string> {
+type VoicePayload={text:string;model_id:"eleven_v3"|"eleven_v4";language_code:"sr";voice_settings?:{stability:number}};
+const STABILITY={creative:0,natural:.5,robust:1} as const;
+const DELIVERY={calm:"[calm]",gentle:"[softly]",slow:"[slowly]"} as const;
+async function readPayload(request: Request): Promise<VoicePayload> {
   const reader = request.body?.getReader();
   if (!reader) throw new Error("missing body");
   const decoder = new TextDecoder();
@@ -35,7 +38,14 @@ async function readText(request: Request): Promise<string> {
     if (typeof parsed !== "object" || parsed === null || !("text" in parsed) || typeof parsed.text !== "string") throw new Error("invalid text");
     const text = parsed.text.trim();
     if (!text || text.length > MAX_TEXT) throw new Error("invalid length");
-    return text;
+    const options=parsed as Record<string,unknown>;
+    const model=options.model??"eleven_v3",stability=options.stability??"default",delivery=options.delivery??"default";
+    if(model!=="eleven_v3"&&model!=="eleven_v4")throw new Error("invalid model");
+    if(typeof stability!=="string"||(stability!=="default"&&!Object.prototype.hasOwnProperty.call(STABILITY,stability)))throw new Error("invalid stability");
+    if(typeof delivery!=="string"||(delivery!=="default"&&!Object.prototype.hasOwnProperty.call(DELIVERY,delivery)))throw new Error("invalid delivery");
+    const payload:VoicePayload={text:delivery==="default"?text:`${DELIVERY[delivery as keyof typeof DELIVERY]} ${text}`,model_id:model,language_code:"sr"};
+    if(stability!=="default")payload.voice_settings={stability:STABILITY[stability as keyof typeof STABILITY]};
+    return payload;
   } finally {
     reader.releaseLock();
   }
@@ -55,25 +65,25 @@ export async function generateVoice(request: Request) {
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
     return error("Nepodržan format zahteva.", 415);
   }
-  let text: string;
+  let payload: VoicePayload;
   try {
-    text = await readText(request);
+    payload = await readPayload(request);
   } catch {
-    return error("Unesi između 1 i 1000 znakova teksta.", 400);
+    return error("Unesi 1–1000 znakova i proveri izbor modela i podešavanja glasa.", 400);
   }
 
   try {
     const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`, {
       method: "POST",
       headers: { "xi-api-key": apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
-      body: JSON.stringify({ text, model_id: "eleven_v3", language_code: "sr" }),
+      body: JSON.stringify(payload),
       cache: "no-store",
       signal: AbortSignal.timeout(45000)
     });
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) return error("ElevenLabs je odbio pristup. Proveri API ključ, dozvole i pristup glasu.", 502);
       if (response.status === 429 || response.status === 402) return error("ElevenLabs je ograničio korišćenje. Proveri kredite i limit ključa.", 429);
-      return error("ElevenLabs nije uspeo da generiše zvuk. Proveri dostupnost glasa i modela.", 502);
+      return error(payload.model_id==="eleven_v4"?"Eleven v4 nije uspeo da generiše zvuk. Proveri da li tvoj klon podržava ovaj model ili probaj v3.":"ElevenLabs nije uspeo da generiše zvuk. Proveri dostupnost glasa i modela.", 502);
     }
     if (!response.headers.get("content-type")?.toLowerCase().startsWith("audio/")) {
       return error("Servis nije vratio audio fajl.", 502);

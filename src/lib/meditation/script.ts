@@ -17,17 +17,23 @@ function splitSpeech(text: string): ScriptPart[] {
   if (remaining) result.push({type:"speech",text:remaining});
   return result;
 }
-export function splitScript(text: string): ScriptPart[] {
+function speechParts(text:string,perSentence:boolean){
+  if(!perSentence)return splitSpeech(text);
+  // Segment before synthesis, so each sentence has an independent cached audio take.
+  const chunks=typeof Intl.Segmenter==="function"?Array.from(new Intl.Segmenter("sr",{granularity:"sentence"}).segment(text),s=>s.segment):text.split(/(?<=[.!?…])\s+/u);
+  return chunks.flatMap(splitSpeech);
+}
+export function splitScript(text: string, perSentence=false): ScriptPart[] {
   if (text.length > MAX_SCRIPT) throw new Error("Skripta je predugačka (najviše 24.000 znakova).");
   const parts: ScriptPart[] = [];
   let cursor = 0;
   for (const match of text.matchAll(marker)) {
-    parts.push(...splitSpeech(text.slice(cursor, match.index)));
+    parts.push(...speechParts(text.slice(cursor, match.index),perSentence));
     parts.push({type:"silence",seconds:Math.max(.25,Math.min(60,Number(match[1])))});
     cursor = match.index! + match[0].length;
   }
-  parts.push(...splitSpeech(text.slice(cursor)));
-  if (parts.length > 250 || parts.filter(p=>p.type==="speech").length > 120) throw new Error("Previše segmenata. Smanji broj pauza u skripti.");
+  parts.push(...speechParts(text.slice(cursor),perSentence));
+  if (parts.length > 250 || parts.filter(p=>p.type==="speech").length > 120) throw new Error("Previše segmenata. Isključi podelu po rečenicama ili smanji broj pauza u skripti.");
   return parts;
 }
 export function suggestPauses(text: string, seconds: number) {

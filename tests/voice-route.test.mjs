@@ -76,3 +76,15 @@ test("non-audio provider response fails safely", async () => {
   globalThis.fetch = async () => new Response("not audio", { headers: { "content-type": "application/json" } });
   assert.equal((await POST(request({ text: "Test" }))).status, 502);
 });
+test("explicit v4, safe delivery and stability settings are supported", async () => {
+  const response=await POST(request({text:"Miran glas.",model:"eleven_v4",stability:"robust",delivery:"calm",voice_id:"untrusted"}));
+  assert.equal(response.status,200);
+  assert.deepEqual(JSON.parse(calls[0].init.body),{text:"[calm] Miran glas.",model_id:"eleven_v4",language_code:"sr",voice_settings:{stability:1}});
+  assert.match(calls[0].url,/mock-voice-123\?/);
+});
+test("unsupported model or options do not call paid provider", async () => {
+  for(const options of [{model:"eleven_turbo_v2"},{stability:"toString"},{delivery:"__proto__"},{stability:0.7}]){
+    assert.equal((await POST(request({text:"Test",...options}))).status,400);
+  }
+  assert.equal(calls.length,0);
+});
