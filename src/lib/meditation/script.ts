@@ -47,3 +47,11 @@ export function formatTime(seconds: number) {
   const s = Math.max(0,Math.round(seconds));
   return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`;
 }
+
+
+// Editing an existing silence marker preserves speech text and segment cache keys.
+export function editPause(text:string,index:number,seconds:number){
+  if(!Number.isInteger(index)||index<0||!Number.isFinite(seconds)||seconds<.25||seconds>60)return text;
+  let count=0;
+  return text.replace(marker,match=>count++===index?`[PAUZA: ${Math.round(seconds*100)/100}s]`:match);
+}

@@ -67,3 +67,54 @@ test("music never extends past the final meditation",()=>{
   assert.deepEqual(getMusicPlaybackPlan(120,45,600,true),{seconds:45,loop:false});
   assert.deepEqual(getMusicPlaybackPlan(120,45,300,false),{seconds:45,loop:false});
 });
+
+import {planMixTimeline,renderMix} from "../src/lib/meditation/audio.ts";
+import {editPause} from "../src/lib/meditation/script.ts";
+test("timeline uses actual speech duration adjusted for speed and unscaled pause durations",()=>{
+  const parts=[{kind:"speech",seconds:8},{kind:"pause",seconds:3},{kind:"speech",seconds:4,estimated:true}];
+  const plan=planMixTimeline(parts,{...DEFAULT_MIX,intro:2,speed:.8,duration:1});
+  assert.deepEqual(plan.clips.map(c=>[c.kind,c.index,c.start,c.end,c.estimated]),[["speech",0,2,12,false],["pause",0,12,15,false],["speech",1,15,20,true]]);
+  assert.equal(plan.duration,60);
+  assert.equal(plan.voiceEnd,20);
+  assert.equal(plan.estimated,true);
+});
+test("music positioning and repeat options never exceed chosen mix interval",()=>{
+  const settings={...DEFAULT_MIX,duration:5,musicStart:20,musicEnd:90};
+  assert.deepEqual(planMixTimeline([],settings,30).music,{start:20,end:90,seconds:70,loop:true});
+  assert.deepEqual(planMixTimeline([],{...settings,musicRepeat:false},30).music,{start:20,end:50,seconds:30,loop:false});
+  assert.deepEqual(planMixTimeline([],{...settings,musicEnd:0},30).music,{start:20,end:300,seconds:280,loop:true});
+  assert.equal(planMixTimeline([],{...settings,musicEnd:10},30).music,null);
+  assert.equal(planMixTimeline([],{...settings,musicStart:310},30).music,null);
+  assert.equal(planMixTimeline([],settings,0).music,null);
+});
+test("previous project settings without new timeline fields retain original music behavior",()=>{
+  const {musicStart,musicEnd,...oldSettings}=DEFAULT_MIX;
+  assert.deepEqual(planMixTimeline([],oldSettings,30).music,{start:0,end:180,seconds:180,loop:true});
+});
+test("editing one pause preserves speech segmentation and text, including leading silence",()=>{
+  const script="[PAUZA: 2s] Udahni. [PAUZA: 4s] Izdahni.";
+  const changed=editPause(script,1,7.5);
+  assert.equal(changed,"[PAUZA: 2s] Udahni. [PAUZA: 7.5s] Izdahni.");
+  assert.deepEqual(splitScript(script).filter(p=>p.type==="speech"),splitScript(changed).filter(p=>p.type==="speech"));
+  assert.equal(splitScript(changed)[2].seconds,7.5);
+  assert.equal(editPause(script,0,61),script);
+  assert.equal(editPause(script,3,2),script);
+});
+test("renderer schedules positioned music and fades on the same clock as the timeline",async()=>{
+  const nodes=[],gains=[];
+  const param=()=>({value:0,events:[],setValueAtTime(v,t){this.events.push(["set",v,t]);},linearRampToValueAtTime(v,t){this.events.push(["ramp",v,t]);},setTargetAtTime(){}});
+  globalThis.OfflineAudioContext=class{
+    constructor(){this.destination={};}
+    createGain(){const n={gain:param(),connect(){}};gains.push(n);return n;}
+    createDynamicsCompressor(){return {threshold:param(),knee:param(),ratio:param(),attack:param(),release:param(),connect(){}};}
+    createBufferSource(){const n={playbackRate:param(),starts:[],stops:[],connect(){},start(t){this.starts.push(t)},stop(t){this.stops.push(t)}};nodes.push(n);return n;}
+    async startRendering(){return {numberOfChannels:1,length:4,sampleRate:44100,duration:60,getChannelData(){return new Float32Array(4)}};}
+  };
+  try{
+    const settings={...DEFAULT_MIX,duration:1,reverb:0,echo:0,intro:2,musicStart:10,musicEnd:25,fadeIn:3,fadeOut:4};
+    await renderMix([{type:"speech",buffer:{duration:2}},{type:"silence",seconds:3},{type:"speech",buffer:{duration:4}}],{duration:30},settings);
+    assert.deepEqual(nodes.map(n=>[n.starts,n.stops]),[[[2],[]],[[7],[]],[[10],[25]]]);
+    assert.deepEqual(gains[2].gain.events,[["set",0,10],["ramp",1,13],["set",1,21],["ramp",0,25]]);
+    assert.equal(nodes[2].loop,false);
+  }finally{delete globalThis.OfflineAudioContext;}
+});

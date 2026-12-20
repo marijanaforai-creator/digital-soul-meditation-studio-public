@@ -2,13 +2,14 @@
 
 import {useEffect,useRef,useState} from "react";
 import {AudioLines,Check,Download,FileAudio,Music2,Pause,RotateCcw,SlidersHorizontal,Sparkles,Upload,AudioWaveform,Mic2,FolderOpen,Save,LibraryBig,Plus,Trash2} from "lucide-react";
-import {DURATIONS,STYLES,MAX_SCRIPT,splitScript,suggestPauses,estimateSeconds,formatTime} from "@/lib/meditation/script";
-import {AudioPart,DEFAULT_MIX,MixSettings,decodeAudio,renderMix,renderNarration,renderMusicBed,audioBufferToWav} from "@/lib/meditation/audio";
+import {DURATIONS,STYLES,MAX_SCRIPT,splitScript,suggestPauses,estimateSeconds,formatTime,editPause} from "@/lib/meditation/script";
+import {AudioPart,DEFAULT_MIX,MixSettings,decodeAudio,renderMix,renderNarration,renderMusicBed,audioBufferToWav,planMixTimeline,type TimelinePart} from "@/lib/meditation/audio";
 import {voiceBlockReason} from "@/lib/meditation/readiness";
 import {VoiceControls,usePronunciationDictionary} from "@/components/voice-controls";
 import {DEFAULT_VOICE,applyPronunciation,voiceCacheKey,type VoiceOptions} from "@/lib/voice/pronunciation";
 import {saveProject,getProject,listProjects,saveAsset,getAsset,listAssets,deleteRecord,storageError,type ProjectSnapshot,type SavedTrack,type AssetKind,type AssetInfo,type ProjectInfo} from "@/lib/meditation/storage";
 import s from "./studio.module.css";
+import Timeline from "./timeline";
 
 type Ready={script:boolean;voice:boolean;music:boolean};
 type Track={url:string;name:string;buffer:AudioBuffer;blob:Blob};
@@ -299,6 +300,14 @@ export default function MeditationEditor({ready,owner}:{ready:Ready;owner:string
       }
     }catch(e){setStorageNotice(storageError(e));}finally{end();}
   }
+  const timelineVoices=imported?[{label:imported.name,buffer:imported.buffer}]:segments.map(seg=>({label:seg.original,buffer:speechCache.current.get(seg.key)}));
+  let voiceIndex=0;
+  const timelineParts:TimelinePart[]=imported?[{kind:"speech",seconds:imported.buffer.duration}]:parts.map(p=>{
+    if(p.type==="silence")return {kind:"pause",seconds:p.seconds};
+    const segment=segments[voiceIndex++],buffer=speechCache.current.get(segment.key);
+    return {kind:"speech",seconds:buffer?.duration??Math.max(.5,segment.spoken.trim().split(/\s+/).filter(Boolean).length*60/105),estimated:!buffer};
+  });
+  const timeline=planMixTimeline(timelineParts,settings,music?.buffer.duration??0);
   const sizeLabel=(bytes:number)=>(bytes/1024/1024).toLocaleString("sr-RS",{maximumFractionDigits:1})+" MB";
   return <>
     <section className={s.card+" "+s.storage} id="my-projects">
@@ -333,7 +342,7 @@ export default function MeditationEditor({ready,owner}:{ready:Ready;owner:string
         <p className={s.small}>Za generisanje glasa dovoljan je ovaj tekst i privatni pristupni kod. AI pisanje nije obavezno.</p>
         <div className={s.quickActions}>
           <button className={s.primary} disabled={disabled||!voiceUsable||(!imported&&unsavedDraft)} onClick={()=>build("narration")}><AudioWaveform size={18}/>{imported||speech.length>0&&missing===0?"Pripremi naraciju":"Generiši naraciju"}</button>
-          <a href="#voice-settings">Podesi glas i izgovor</a>
+          <a href="#voice-settings">Podesi glas i izgovor</a><a href="#audio-timeline"><AudioWaveform size={16}/> Vremenska linija</a>
           {voiceBlock&&<p role="status" className={s.blockReason}>{voiceBlock}</p>}
           {!imported&&unsavedDraft&&<p className={s.blockReason}>Sačuvaj korekciju izgovora pre generisanja cele naracije.</p>}
           {!voiceBlock&&missing>0&&!imported&&<p className={s.small}>Potrebno: {missing} novih AI zahteva. Već sačuvani segmenti se koriste bez novih zahteva.</p>}
@@ -350,7 +359,7 @@ export default function MeditationEditor({ready,owner}:{ready:Ready;owner:string
         {scriptError&&<p className={s.error}>{scriptError}</p>}
         <div className={s.inset}><h3><Pause size={17}/> Precizne pauze</h3><p>Oznake u skripti postaju stvarna tišina između generisanih delova, ne izgovaraju se.</p><div className={s.row}><select aria-label="Trajanje pauze" value={pause} disabled={disabled} onChange={e=>setPause(Number(e.target.value))}>{[1,2,3,4,5,10,15,30,60].map(v=><option key={v} value={v}>{v} s</option>)}</select><button disabled={disabled} onClick={insertPause}>Umetni pauzu</button><button disabled={disabled||!script.trim()} onClick={()=>updateScript(suggestPauses(script,pause))}>Predloži pauze</button></div></div>
         <div id="voice-settings" className={s.anchor}><VoiceControls options={voiceOptions} onOptions={changeVoiceOptions} dictionary={dictionary} disabled={disabled}/></div>
-        <div className={s.inset}>
+        <div className={s.inset} id="voice-segment-correction">
           <h3><Mic2 size={17}/> Ispravi izgovor segmenta</h3>
           <p>Izaberi deo skripte koji želiš da popraviš. Izmena utiče samo na odabrani zvučni segment; original ostaje nepromenjen.</p>
           <label className={s.check}><input type="checkbox" checked={perSentence} disabled={disabled||Boolean(imported)} onChange={e=>{setPerSentence(e.target.checked);selectSegment(0);dirty();}}/> Podeli glas po rečenicama</label>
@@ -393,7 +402,7 @@ export default function MeditationEditor({ready,owner}:{ready:Ready;owner:string
         </section>
         <section className={s.card}>
           <div className={s.cardHead}><span className={s.icon}><SlidersHorizontal size={21}/></span><div><h2>Profesionalna obrada</h2><p>Podesi odnos glasa, prostora, muzike i tišine.</p></div></div>
-          <button className={s.preset} disabled={disabled} onClick={()=>{setSettings(old=>({...DEFAULT_MIX,duration:old.duration,musicBedSeconds:old.musicBedSeconds,musicRepeat:old.musicRepeat,speed:.95,echo:0,reverb:12,musicLevel:10,fadeIn:5,fadeOut:9}));dirty();}}><RotateCcw size={15}/> Primeni miran produkcijski preset</button>
+          <button className={s.preset} disabled={disabled} onClick={()=>{setSettings(old=>({...DEFAULT_MIX,duration:old.duration,musicBedSeconds:old.musicBedSeconds,musicRepeat:old.musicRepeat,musicStart:old.musicStart,musicEnd:old.musicEnd,speed:.95,echo:0,reverb:12,musicLevel:10,fadeIn:5,fadeOut:9}));dirty();}}><RotateCcw size={15}/> Primeni miran produkcijski preset</button>
           <Range label="Brzina glasa" value={settings.speed} min={.8} max={1.15} step={.05} suffix="×" onChange={v=>mix("speed",v)} disabled={disabled}/><p className={s.small}>Brzina obrade utiče i na visinu tona.</p>
           <Range label="Jačina glasa" value={settings.voiceLevel} min={40} max={120} suffix="%" onChange={v=>mix("voiceLevel",v)} disabled={disabled}/>
           <Range label="Reverb · prostorni efekat" value={settings.reverb} min={0} max={40} suffix="%" onChange={v=>mix("reverb",v)} disabled={disabled}/>
@@ -404,7 +413,10 @@ export default function MeditationEditor({ready,owner}:{ready:Ready;owner:string
         </section>
       </div>
     </div>
-    <section className={s.output}>
+    <Timeline plan={timeline} settings={settings} voices={timelineVoices} musicName={music?.name??null} musicBuffer={music?.buffer} imported={Boolean(imported)} disabled={disabled} player={playerRef} resultUrl={result?.url??null} currentResult={resultRevision===revision} onMix={mix}
+      onPause={(index,seconds)=>{const updated=editPause(script,index,seconds);if(updated!==script)updateScript(updated);}}
+      onVoice={index=>{if(unsavedDraft&&!window.confirm("Odbaci nesačuvanu korekciju izgovora?"))return;selectSegment(index);document.getElementById("voice-segment-correction")?.scrollIntoView({behavior:"smooth",block:"start"});}}/>
+    <section className={s.output} id="final-mix">
       <div className={s.cardHead}><span className={s.icon}><AudioLines size={24}/></span><div><h2>Finalna meditacija</h2><p>{imported?"Uvezeni glas":`${speech.length} govornih segmenata · ${missing} novih AI zahteva`} · cilj najmanje {settings.duration} min</p></div></div>
       <p className={s.small}>Miks ne skraćuje sadržaj ako je naracija duža od cilja. Kraći snimak se dopunjava muzikom ili tišinom. Već generisani segmenti se ponovo koriste dok je stranica otvorena i kada sačuvaš pa otvoriš projekat. Izmene efekata ne šalju nove AI zahteve; promene modela, stila ili izgovora mogu zahtevati novi glas za pogođene segmente.</p>
       <div className={s.row}>
