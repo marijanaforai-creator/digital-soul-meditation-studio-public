@@ -85,3 +85,23 @@ export async function renderMix(parts:AudioPart[],music:AudioBuffer|null,setting
   const rendered=await ctx.startRendering();
   return {blob:audioBufferToWav(rendered),seconds:rendered.duration,rate};
 }
+
+// A dry narration export preserves the exact speech/pause sequence, with no music,
+// duration padding, pitch changes, spatial effects or additional provider calls.
+export function getNarrationDuration(parts:AudioPart[]){
+  return parts.reduce((sum,p)=>sum+(p.type==="silence"?p.seconds:p.buffer.duration),0);
+}
+export async function renderNarration(parts:AudioPart[]){
+  if(!parts.some(p=>p.type==="speech"))throw new Error("Prvo učitaj ili generiši naraciju.");
+  const duration=getNarrationDuration(parts);
+  if(!Number.isFinite(duration)||duration<=0||duration>2100)throw new Error("Naracija mora biti kraća od 35 minuta.");
+  const rate=duration<=600?44100:32000;
+  const ctx=new OfflineAudioContext(2,Math.ceil(duration*rate),rate);
+  let start=0;
+  for(const part of parts){
+    if(part.type==="silence"){start+=part.seconds;continue;}
+    const source=ctx.createBufferSource();source.buffer=part.buffer;source.connect(ctx.destination);source.start(start);start+=part.buffer.duration;
+  }
+  const rendered=await ctx.startRendering();
+  return {blob:audioBufferToWav(rendered),seconds:rendered.duration,rate};
+}

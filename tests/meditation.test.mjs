@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {splitScript,suggestPauses,estimateSeconds} from "../src/lib/meditation/script.ts";
-import {audioBufferToWav,getMixDuration,DEFAULT_MIX} from "../src/lib/meditation/audio.ts";
+import {audioBufferToWav,getMixDuration,getNarrationDuration,DEFAULT_MIX} from "../src/lib/meditation/audio.ts";
 
 test("pauses remain as silence, including intro and outro",()=>{
   assert.deepEqual(splitScript("[PAUZA: 2s] Zdravo. [PAUZA: 4s] Opuštanje. [PAUZA: 5s]"),[{type:"silence",seconds:2},{type:"speech",text:"Zdravo."},{type:"silence",seconds:4},{type:"speech",text:"Opuštanje."},{type:"silence",seconds:5}]);
@@ -33,4 +33,23 @@ test("WAV export writes valid 16-bit stereo header and correct samples",async()=
   assert.equal(v.getUint32(40,true),8);
   assert.equal(v.getInt16(44,true),16383);
   assert.equal(v.getInt16(48,true),-16384);
+});
+
+test("dry narration preserves exact speech and pause duration without mix padding",()=>{
+  const parts=[{type:"speech",buffer:{duration:2}},{type:"silence",seconds:4},{type:"speech",buffer:{duration:3.5}}];
+  assert.equal(getNarrationDuration(parts),9.5);
+  assert.equal(getMixDuration(parts,DEFAULT_MIX),180);
+});
+
+import {voiceBlockReason} from "../src/lib/meditation/readiness.ts";
+const voiceReady={imported:false,scriptError:"",speechCount:2,invalidCount:0,missingCount:2,voiceReady:true,hasCode:true};
+test("manual narration works independently of AI writing configuration",()=>{
+  assert.equal(voiceBlockReason(voiceReady),"");
+  assert.match(voiceBlockReason({...voiceReady,speechCount:0}),/Unesi tekst/);
+  assert.match(voiceBlockReason({...voiceReady,hasCode:false}),/pristupni kod/);
+});
+test("cached audio and imported narration do not require a provider key",()=>{
+  assert.equal(voiceBlockReason({...voiceReady,missingCount:0,voiceReady:false,hasCode:false}),"");
+  assert.equal(voiceBlockReason({...voiceReady,imported:true,speechCount:0,voiceReady:false,hasCode:false}),"");
+  assert.match(voiceBlockReason({...voiceReady,voiceReady:false}),/AI glas nije podešen/);
 });

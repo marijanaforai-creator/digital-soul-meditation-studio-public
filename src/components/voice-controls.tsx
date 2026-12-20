@@ -11,10 +11,17 @@ export function usePronunciationDictionary(){
   useEffect(()=>{
     try{setRules(sanitizeRules(JSON.parse(localStorage.getItem(DICTIONARY_KEY)??"[]")));}catch{setPersistent(false);}
     setLoaded(true);
+    const sync=(event:Event)=>{
+      if(event instanceof StorageEvent&&event.key!==DICTIONARY_KEY)return;
+      try{setRules(sanitizeRules(JSON.parse(localStorage.getItem(DICTIONARY_KEY)??"[]")));}catch{setPersistent(false);}
+    };
+    window.addEventListener("storage",sync);
+    window.addEventListener("digital-soul-pronunciation-updated",sync);
+    return ()=>{window.removeEventListener("storage",sync);window.removeEventListener("digital-soul-pronunciation-updated",sync);};
   },[]);
   function update(next:PronunciationRule[]){
     setRules(next);
-    try{localStorage.setItem(DICTIONARY_KEY,JSON.stringify(next));setPersistent(true);}catch{setPersistent(false);}
+    try{localStorage.setItem(DICTIONARY_KEY,JSON.stringify(next));setPersistent(true);window.dispatchEvent(new Event("digital-soul-pronunciation-updated"));}catch{setPersistent(false);}
   }
   return {rules,update,loaded,persistent};
 }
