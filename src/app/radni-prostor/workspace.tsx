@@ -1,5 +1,6 @@
 "use client";
 
+import type {Membership} from "@/lib/membership/catalog";
 import { useState } from "react";
 import { signOut } from "../auth/actions";
 import {
@@ -19,12 +20,12 @@ const studios = [
 
 const navigation = [
   { label: "Pregled", icon: LayoutDashboard, active: true },
-  { label: "Moji projekti", icon: FolderKanban },
-  { label: "Paketi i krediti", icon: CreditCard, href: "/paketi" },
+  { label: "Moji projekti", icon: FolderKanban, href: "/moj-studio#my-projects" },
+  { label: "Paketi i krediti", icon: CreditCard, href: "/moj-plan" },
   { label: "Podešavanja", icon: Settings }
 ];
 
-export default function Workspace({ email, owner, logoutError }: { email: string; owner: boolean; logoutError: boolean }) {
+export default function Workspace({ email, owner, logoutError, membership }: { email: string; owner: boolean; logoutError: boolean; membership:Membership }) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
@@ -41,7 +42,8 @@ export default function Workspace({ email, owner, logoutError }: { email: string
             const Icon = item.icon;
             return <a className={item.active ? "nav-item active" : "nav-item"} href={item.href ?? "#"} key={item.label} onClick={(e) => { if (!item.href) e.preventDefault(); }}><Icon size={18} /><span>{item.label}</span>{item.active && <span className="active-dot" />}</a>;
           })}
-          {owner && <a className="nav-item" href="/meditation-studio"><Waves size={18}/><span>Meditation Studio</span></a>}
+          <a className="nav-item" href="/moj-studio"><Waves size={18}/><span>Moj Meditation Studio</span></a>
+          {owner && <a className="nav-item" href="/meditation-studio"><Waves size={18}/><span>Privatni Meditation Studio</span></a>}
           {owner && <a className="nav-item" href="/voice-lab"><Mic2 size={18}/><span>Privatni Voice Lab</span></a>}
         </nav>
         <div className="sidebar-bottom">
@@ -65,14 +67,14 @@ export default function Workspace({ email, owner, logoutError }: { email: string
           </section>
 
           <section className="stats">
-            <div className="stat-card"><span>MOJI PROJEKTI</span><strong>—</strong><small>Prostor za tvoje kreacije</small></div>
-            <div className="stat-card"><span>VREME KREIRANJA</span><strong>—</strong><small>Tvoj kreativni pregled</small></div>
-            <div className="stat-card"><span>DOSTUPNI KREDITI</span><strong>—</strong><small>Krediti još nisu aktivirani</small></div>
+            <div className="stat-card"><span>MOJI PROJEKTI</span><strong><a href="/moj-studio#my-projects" style={{color:"inherit"}}>Otvori</a></strong><small>Projekti na ovom uređaju</small></div>
+            <div className="stat-card"><span>MOJ PLAN</span><strong>{membership.plan.toUpperCase()}</strong><small>Beta pristup</small></div>
+            <div className="stat-card"><span>DOSTUPNI KREDITI</span><strong>{membership.credits===null?"—":membership.credits.toLocaleString("sr-RS")}</strong><small><a href="/moj-plan" style={{color:"inherit"}}>{membership.available?"Detalji i istorija":"Evidencija u pripremi"}</a></small></div>
           </section>
 
           <section className="studio-section" id="studios">
             <div className="section-heading"><div><div className="eyebrow">ISTRAŽI MOGUĆNOSTI</div><h2>Tvoji kreativni studiji</h2><p>Izaberi prostor u kome želiš da stvaraš.</p></div><button className="text-button">Svi alati <ArrowUpRight size={16} /></button></div>
-            <div className="studio-grid">{studios.map((studio) => { const Icon = studio.icon; return <article className="studio-card" key={studio.title}><div className="studio-icon"><Icon size={21} /></div><span className="studio-tag">{(studio.title === "Voice Lab" || studio.title === "Meditation Studio") && owner ? "Privatna proba" : studio.tag}</span><h3>{studio.title}</h3><p>{studio.description}</p>{(studio.title === "Voice Lab" || studio.title === "Meditation Studio") && owner ? <a href={studio.title === "Meditation Studio" ? "/meditation-studio" : "/voice-lab"} className="card-foot" style={{color:"var(--gold2)",textDecoration:"none"}}><span>Otvori privatni studio</span><ArrowUpRight size={17}/></a> : <div className="card-foot"><span>U pripremi</span><ArrowUpRight size={17} /></div>}</article>; })}</div>
+            <div className="studio-grid">{studios.map((studio) => { const Icon = studio.icon; return <article className="studio-card" key={studio.title}><div className="studio-icon"><Icon size={21} /></div><span className="studio-tag">{studio.title === "Meditation Studio" ? "Besplatna beta" : studio.title === "Voice Lab" && owner ? "Privatna proba" : studio.tag}</span><h3>{studio.title}</h3><p>{studio.description}</p>{studio.title === "Meditation Studio" ? <a href="/moj-studio" className="card-foot" style={{color:"var(--gold2)",textDecoration:"none"}}><span>Otvori moj studio</span><ArrowUpRight size={17}/></a> : studio.title === "Voice Lab" && owner ? <a href="/voice-lab" className="card-foot" style={{color:"var(--gold2)",textDecoration:"none"}}><span>Otvori privatni studio</span><ArrowUpRight size={17}/></a> : <div className="card-foot"><span>U pripremi</span><ArrowUpRight size={17} /></div>}</article>; })}</div>
           </section>
 
           <section className="bottom-note"><div className="note-icon"><Headphones size={20} /></div><div><strong>Jedna platforma. Mnogo kreativnih mogućnosti.</strong><p>Ovo je početna verzija radnog prostora. Funkcije će se uključivati postepeno, nakon povezivanja servisa i testiranja.</p></div></section>

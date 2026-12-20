@@ -9,17 +9,17 @@ export const metadata: Metadata = {
 };
 
 const plans = [
-  { name: "FREE", title: "Upoznaj studio", description: "Za prve korake i upoznavanje sa AI alatima.", price: "Besplatan pristup", period: "planirano", icon: Sparkles, features: ["Lični nalog", "Mali broj probnih kredita", "Osnovni izbor AI glasova", "Probna naracija"] },
+  { name: "FREE", title: "Upoznaj studio", description: "Za prve korake sa sopstvenim glasom i zvukom.", price: "Besplatan pristup", period: "besplatna beta", icon: Sparkles, features: ["Lični nalog", "Snimanje sopstvenog glasa", "Uvoz muzike i lokalna obrada", "Čuvanje na uređaju i WAV izvoz"] },
   { name: "BASIC", title: "Stvaraj redovno", description: "Za kreatore koji žele da pretvaraju ideje u audio sadržaj.", price: "Cena uskoro", period: "mesečni paket u pripremi", icon: Waves, features: ["Funkcije iz FREE paketa", "Veći broj kredita", "Text to Voice", "Kreiranje meditacija", "Čuvanje i preuzimanje audio projekata"] },
   { name: "PRO", title: "Razvij svoj audio biznis", description: "Za autore i kreatore sa zahtevnijim projektima.", price: "Cena uskoro", period: "mesečni paket u pripremi", icon: Headphones, features: ["Funkcije iz BASIC paketa", "Veći obim generisanja", "Audio-knjige i podkasti", "Napredni muzički i glasovni alati", "Kloniranje sopstvenog glasa uz saglasnost"] }
 ];
 
 const comparison = [
   ["Lični korisnički nalog", "Da", "Da", "Da"],
-  ["AI glasovi i probna naracija", "Probno", "Da", "Da"],
-  ["Krediti", "Probni", "Mesečni", "Veći mesečni paket"],
-  ["Meditation Studio", "—", "Da", "Da"],
-  ["Čuvanje audio projekata", "—", "Da", "Da"],
+  ["AI glasovi i probna naracija", "U pripremi", "Da", "Da"],
+  ["Krediti", "Nisu aktivirani", "Mesečni", "Veći mesečni paket"],
+  ["Meditation Studio · lokalna obrada", "Da", "Da", "Da"],
+  ["Lokalno čuvanje audio projekata", "Da", "Da", "Da"],
   ["Audio-knjige i podkasti", "—", "—", "Da"],
   ["Dodatni muzički alati", "—", "—", "Da"],
   ["Kloniranje sopstvenog glasa uz saglasnost", "—", "—", "Da"]
@@ -36,16 +36,16 @@ export default function PlansPage() {
         <div className={styles.eyebrow}>PAKETI I ČLANSTVO</div>
         <h1>Prostor za tvoje ideje, <em>na tvom nivou</em></h1>
         <p>Od prve naracije do kompletnog audio projekta. Uporedi planirane mogućnosti i pronađi paket koji odgovara tvom načinu rada.</p>
-        <div className={styles.notice}><Clock3 size={17}/><span>Paketi su u pripremi. Konačne cene, količine kredita i dostupne funkcije biće potvrđene pre aktivacije paketa i naplate.</span></div>
+        <div className={styles.notice}><Clock3 size={17}/><span>FREE lokalni studio je otvoren za testiranje. Plaćeni paketi su u pripremi. Konačne cene, količine kredita i dostupne funkcije biće potvrđene pre aktivacije paketa i naplate.</span></div>
       </section>
       <section className={styles.cards} aria-label="Planirani paketi članstva">
         {plans.map(({name,title,description,price,period,icon:Icon,features})=><article className={`${styles.card} ${name === "BASIC" ? styles.basic : ""}`} key={name}>
           <div className={styles.cardTop}><span className={styles.planIcon}><Icon size={24} strokeWidth={1.6}/></span><span className={styles.planName}>{name}</span></div>
           <h2>{title}</h2><p className={styles.description}>{description}</p>
           <div className={styles.price}><strong>{price}</strong><small>{period}</small></div>
-          <div className={styles.featureHeading}>Planirane mogućnosti</div>
+          <div className={styles.featureHeading}>{name==="FREE"?"Dostupno u beti":"Planirane mogućnosti"}</div>
           <ul>{features.map(feature => <li key={feature}><Check size={16}/><span>{feature}</span></li>)}</ul>
-          <div className={styles.availability}><Clock3 size={14}/> Još nije dostupno za aktivaciju</div>
+          {name==="FREE"?<Link className={styles.button} href="/moj-studio">Otvori besplatan studio <ArrowUpRight size={16}/></Link>:<div className={styles.availability}><Clock3 size={14}/> Još nije dostupno za aktivaciju</div>}
         </article>)}
       </section>
       <section className={styles.comparison}>

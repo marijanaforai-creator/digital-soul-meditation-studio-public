@@ -4,24 +4,25 @@ import {BookOpen,SlidersHorizontal,Plus,Trash2} from "lucide-react";
 import {DICTIONARY_KEY,MAX_RULES,normalizeRule,sanitizeRules,upsertRule,type PronunciationRule,type VoiceOptions} from "@/lib/voice/pronunciation";
 import s from "./voice-controls.module.css";
 
-export function usePronunciationDictionary(){
+export function usePronunciationDictionary(scope?:string){
+  const key=scope?DICTIONARY_KEY+":"+scope:DICTIONARY_KEY;
   const [rules,setRules]=useState<PronunciationRule[]>([]);
   const [loaded,setLoaded]=useState(false);
   const [persistent,setPersistent]=useState(true);
   useEffect(()=>{
-    try{setRules(sanitizeRules(JSON.parse(localStorage.getItem(DICTIONARY_KEY)??"[]")));}catch{setPersistent(false);}
+    try{setRules(sanitizeRules(JSON.parse(localStorage.getItem(key)??"[]")));}catch{setPersistent(false);}
     setLoaded(true);
     const sync=(event:Event)=>{
-      if(event instanceof StorageEvent&&event.key!==DICTIONARY_KEY)return;
-      try{setRules(sanitizeRules(JSON.parse(localStorage.getItem(DICTIONARY_KEY)??"[]")));}catch{setPersistent(false);}
+      if(event instanceof StorageEvent&&event.key!==key)return;
+      try{setRules(sanitizeRules(JSON.parse(localStorage.getItem(key)??"[]")));}catch{setPersistent(false);}
     };
     window.addEventListener("storage",sync);
     window.addEventListener("digital-soul-pronunciation-updated",sync);
     return ()=>{window.removeEventListener("storage",sync);window.removeEventListener("digital-soul-pronunciation-updated",sync);};
-  },[]);
+  },[key]);
   function update(next:PronunciationRule[]){
     setRules(next);
-    try{localStorage.setItem(DICTIONARY_KEY,JSON.stringify(next));setPersistent(true);window.dispatchEvent(new Event("digital-soul-pronunciation-updated"));}catch{setPersistent(false);}
+    try{localStorage.setItem(key,JSON.stringify(next));setPersistent(true);window.dispatchEvent(new Event("digital-soul-pronunciation-updated"));}catch{setPersistent(false);}
   }
   return {rules,update,loaded,persistent};
 }
