@@ -1,16 +1,17 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {AudioLines,Check,Download,FileAudio,Music2,Pause,RotateCcw,SlidersHorizontal,Sparkles,Upload,AudioWaveform,Mic2} from "lucide-react";
+import {AudioLines,Check,Download,FileAudio,Music2,Pause,RotateCcw,SlidersHorizontal,Sparkles,Upload,AudioWaveform,Mic2,FolderOpen,Save,LibraryBig,Plus,Trash2} from "lucide-react";
 import {DURATIONS,STYLES,MAX_SCRIPT,splitScript,suggestPauses,estimateSeconds,formatTime} from "@/lib/meditation/script";
 import {AudioPart,DEFAULT_MIX,MixSettings,decodeAudio,renderMix,renderNarration,renderMusicBed,audioBufferToWav} from "@/lib/meditation/audio";
 import {voiceBlockReason} from "@/lib/meditation/readiness";
 import {VoiceControls,usePronunciationDictionary} from "@/components/voice-controls";
 import {DEFAULT_VOICE,applyPronunciation,voiceCacheKey,type VoiceOptions} from "@/lib/voice/pronunciation";
+import {saveProject,getProject,listProjects,saveAsset,getAsset,listAssets,deleteRecord,storageError,type ProjectSnapshot,type SavedTrack,type AssetKind,type AssetInfo,type ProjectInfo} from "@/lib/meditation/storage";
 import s from "./studio.module.css";
 
 type Ready={script:boolean;voice:boolean;music:boolean};
-type Track={url:string;name:string;buffer:AudioBuffer};
+type Track={url:string;name:string;buffer:AudioBuffer;blob:Blob};
 const sample="Pronađi položaj koji ti odgovara. Polako udahni i primeti kako se tvoje telo opušta.\n[PAUZA: 4s]\nSa svakim izdahom dozvoli sebi malo više prostora.\n[PAUZA: 5s]\nOstani u ovom trenutku, bez žurbe.";
 const musicSample="Topla ambijentalna instrumentalna podloga, nežni klavirski tonovi, meki synth padovi, bez vokala, bez ritmičkih udara i naglih promena.";
 
@@ -18,19 +19,30 @@ function Range({label,value,min,max,step=1,suffix,onChange,disabled}:{label:stri
   return <label className={s.range}><span>{label}<b>{value}{suffix}</b></span><input type="range" value={value} min={min} max={max} step={step} disabled={disabled} onChange={e=>onChange(Number(e.target.value))}/></label>;
 }
 
-export default function MeditationEditor({ready}:{ready:Ready}){
+export default function MeditationEditor({ready,owner}:{ready:Ready;owner:string}){
   const [topic,setTopic]=useState(""),[style,setStyle]=useState<string>(STYLES[0]),[suggestion,setSuggestion]=useState(""),[script,setScript]=useState(""),[pause,setPause]=useState(4);
   const [settings,setSettings]=useState<MixSettings>(DEFAULT_MIX),[code,setCode]=useState(""),[busy,setBusy]=useState(""),[status,setStatus]=useState(""),[error,setError]=useState("");
   const [musicPrompt,setMusicPrompt]=useState(musicSample),[musicDuration,setMusicDuration]=useState(60),[music,setMusic]=useState<Track|null>(null),[imported,setImported]=useState<Track|null>(null);
-  const [extendedMusic,setExtendedMusic]=useState<{url:string;seconds:number}|null>(null);
+  const [extendedMusic,setExtendedMusic]=useState<{url:string;seconds:number;blob:Blob}|null>(null);
   useEffect(()=>()=>{if(extendedMusic)URL.revokeObjectURL(extendedMusic.url);},[extendedMusic]);
-  const [result,setResult]=useState<{url:string;seconds:number;rate:number}|null>(null),[revision,setRevision]=useState(0),[resultRevision,setResultRevision]=useState(-1);
+  const [result,setResult]=useState<{url:string;seconds:number;rate:number;blob:Blob}|null>(null),[revision,setRevision]=useState(0),[resultRevision,setResultRevision]=useState(-1);
   const [voiceProgress,setVoiceProgress]=useState(0);
-  const [narration,setNarration]=useState<{url:string;seconds:number;revision:number}|null>(null);
+  const [narration,setNarration]=useState<{url:string;seconds:number;revision:number;blob:Blob}|null>(null);
   useEffect(()=>()=>{if(narration)URL.revokeObjectURL(narration.url);},[narration]);
   const locked=useRef(false),cancel=useRef(false),controller=useRef<AbortController|null>(null);
   const finalRef=useRef<HTMLTextAreaElement>(null),playerRef=useRef<HTMLAudioElement>(null);
   const speechCache=useRef(new Map<string,AudioBuffer>());
+  const speechBlobs=useRef(new Map<string,Blob>());
+  const [projectName,setProjectName]=useState(""),[activeProject,setActiveProject]=useState<{id:string;version:string}|null>(null);
+  const [projects,setProjects]=useState<ProjectInfo[]>([]),[assets,setAssets]=useState<AssetInfo[]>([]),[storageNotice,setStorageNotice]=useState(""),[storageReady,setStorageReady]=useState(false);
+  const [libraryPreview,setLibraryPreview]=useState<{id:string;url:string;name:string}|null>(null);
+  const [assetName,setAssetName]=useState(""),[assetSource,setAssetSource]=useState<"music"|"extended"|"imported"|"narration"|"result">("music");
+  useEffect(()=>()=>{if(libraryPreview)URL.revokeObjectURL(libraryPreview.url);},[libraryPreview]);
+  useEffect(()=>{
+    let live=true;
+    Promise.all([listProjects(owner),listAssets(owner)]).then(([p,a])=>{if(live){setProjects(p);setAssets(a);setStorageReady(true);}}).catch(e=>{if(live)setStorageNotice(storageError(e));});
+    return ()=>{live=false;};
+  },[owner]);
   const [voiceOptions,setVoiceOptions]=useState<VoiceOptions>(DEFAULT_VOICE);
   const dictionary=usePronunciationDictionary();
   const dictionaryVersion=JSON.stringify(dictionary.rules);
@@ -66,18 +78,18 @@ export default function MeditationEditor({ready}:{ready:Ready}){
   }
   async function upload(file:File|undefined,kind:"music"|"voice"){
     if(!file||!begin("Učitavanje zvuka"))return;
-    try{if(file.size>80*1024*1024)throw new Error("Izaberi audio fajl do 80 MB.");const buffer=await decodeAudio(await file.arrayBuffer());if(buffer.duration>2100)throw new Error("Audio fajl je duži od 35 minuta.");if(cancel.current)return;const track={url:URL.createObjectURL(file),name:file.name,buffer};if(kind==="music"){setMusic(track);setExtendedMusic(null);}else setImported(track);dirty();setStatus("Audio je učitan. Možeš da ga preslušaš i miksuješ.");}catch(e){report(e);}finally{end();}
+    try{if(file.size>80*1024*1024)throw new Error("Izaberi audio fajl do 80 MB.");const buffer=await decodeAudio(await file.arrayBuffer());if(buffer.duration>2100)throw new Error("Audio fajl je duži od 35 minuta.");if(cancel.current)return;const track={url:URL.createObjectURL(file),name:file.name,buffer,blob:file};if(kind==="music"){setMusic(track);setExtendedMusic(null);}else setImported(track);dirty();setStatus("Audio je učitan. Možeš da ga preslušaš i miksuješ.");}catch(e){report(e);}finally{end();}
   }
   async function generateMusic(){
     if(!ready.music||!canPay||!musicPrompt.trim()||!begin("Generisanje muzike"))return;
-    try{const r=await api("/api/meditation",{action:"music",prompt:musicPrompt,seconds:musicDuration});const blob=await r.blob();const buffer=await decodeAudio(await blob.arrayBuffer());if(cancel.current)return;setMusic({url:URL.createObjectURL(blob),name:"digital-soul-ai-podloga.mp3",buffer});setExtendedMusic(null);dirty();setStatus("AI podloga je spremna za preslušavanje i miks.");}catch(e){report(e);}finally{end();}
+    try{const r=await api("/api/meditation",{action:"music",prompt:musicPrompt,seconds:musicDuration});const blob=await r.blob();const buffer=await decodeAudio(await blob.arrayBuffer());if(cancel.current)return;setMusic({url:URL.createObjectURL(blob),name:"digital-soul-ai-podloga.mp3",buffer,blob});setExtendedMusic(null);dirty();setStatus("AI podloga je spremna za preslušavanje i miks.");}catch(e){report(e);}finally{end();}
   }
   async function extendMusic(){
     if(!music||settings.musicBedSeconds===0||!begin("Lokalno produžavanje muzike"))return;
     try{
       const output=await renderMusicBed(music.buffer,settings.musicBedSeconds);
       if(cancel.current)return;
-      setExtendedMusic({url:URL.createObjectURL(output.blob),seconds:output.seconds});
+      setExtendedMusic({url:URL.createObjectURL(output.blob),seconds:output.seconds,blob:output.blob});
       setStatus("Produžena podloga je spremna za preslušavanje i WAV preuzimanje. Nije poslat novi AI zahtev.");
     }catch(e){report(e);}finally{end();}
   }
@@ -132,9 +144,10 @@ export default function MeditationEditor({ready}:{ready:Ready}){
     const key=voiceCacheKey(selection.index,selection.original,spoken,voiceOptions);
     try{
       const response=await api("/api/voice",{text:spoken,...voiceOptions});
-      const buffer=await decodeAudio(await response.arrayBuffer());
+      const blob=await response.blob();
+      const buffer=await decodeAudio(await blob.arrayBuffer());
       if(cancel.current)return;
-      speechCache.current.set(key,buffer);
+      speechCache.current.set(key,buffer);speechBlobs.current.set(key,blob);
       // Store the override only after a successful request so failure never destroys the last good take.
       if(spoken!==selection.spoken.trim())setOverrides(old=>({...old,[selection.id]:spoken}));
       setSegmentDraft(null);
@@ -155,9 +168,10 @@ export default function MeditationEditor({ready}:{ready:Ready}){
       if(!buffer){
         setBusy(`Glas: segment ${count+1} od ${speech.length}`);
         const r=await api("/api/voice",{text:segment.spoken.trim(),...voiceOptions});
-        buffer=await decodeAudio(await r.arrayBuffer());
+        const blob=await r.blob();
+        buffer=await decodeAudio(await blob.arrayBuffer());
         if(cancel.current)throw new Error("Radnja je zaustavljena.");
-        speechCache.current.set(segment.key,buffer);
+        speechCache.current.set(segment.key,buffer);speechBlobs.current.set(segment.key,blob);
       }
       audioParts.push({type:"speech",buffer});count++;setVoiceProgress(count);
     }
@@ -173,27 +187,143 @@ export default function MeditationEditor({ready}:{ready:Ready}){
       const output=mode==="narration"?await renderNarration(audioParts):await renderMix(audioParts,music?.buffer??null,settings);
       if(cancel.current)return;
       if(mode==="narration"){
-        setNarration({url:URL.createObjectURL(output.blob),seconds:output.seconds,revision});
+        setNarration({url:URL.createObjectURL(output.blob),seconds:output.seconds,revision,blob:output.blob});
         setStatus("Naracija je spremna. Preslušaj je ili napravi miks bez ponovnog generisanja neizmenjenih segmenata.");
       }else{
-        setResult({url:URL.createObjectURL(output.blob),seconds:output.seconds,rate:output.rate});setResultRevision(revision);
+        setResult({url:URL.createObjectURL(output.blob),seconds:output.seconds,rate:output.rate,blob:output.blob});setResultRevision(revision);
         setStatus("Meditacija je spremna za preslušavanje i WAV izvoz.");
       }
     }catch(e){report(e);}finally{end();}
   }
-  function stop(){cancel.current=true;controller.current?.abort();playerRef.current?.pause();setStatus("Zaustavljanje u toku. Već poslati zahtevi mogu biti naplaćeni.");}
+  function stop(){if(busy.startsWith("Lokalno čuvanje"))return;cancel.current=true;controller.current?.abort();playerRef.current?.pause();setStatus("Zaustavljanje u toku. Već poslati zahtevi mogu biti naplaćeni.");}
   const speakerReady=ready.voice?"Povezan ključ i profil":"Čeka aktivaciju";
   const [suggestionFull,setSuggestionFull]=useState(false);
   function ask(mode:"full"|"continue"|"finish"|"rewrite"){void write(mode);}
   const applySuggestion=(replace:boolean)=>{const next=replace?suggestion:[script.trim(),suggestion].filter(Boolean).join("\n\n");if(next.length>MAX_SCRIPT){setError("Predlog i skripta zajedno premašuju 24.000 znakova. Skrati ih pre spajanja.");return;}updateScript(next);setSuggestion("");setStatus("Predlog je dodat u finalnu skriptu.");};
+  function storedTrack(track:Track|null):SavedTrack|null{return track?{name:track.name,blob:track.blob,seconds:track.buffer.duration}:null;}
+  async function refreshStorage(){
+    const [p,a]=await Promise.all([listProjects(owner),listAssets(owner)]);setProjects(p);setAssets(a);setStorageReady(true);
+  }
+  function snapshot():ProjectSnapshot{
+    return {topic,style,suggestion,suggestionFull,script,pause,settings,musicPrompt,musicDuration,voiceOptions,overrides,
+      resolved:Object.fromEntries(segments.map(seg=>[seg.id,seg.spoken])),perSentence,
+      music:storedTrack(music),imported:storedTrack(imported),
+      extended:extendedMusic?{name:"Produžena podloga.wav",blob:extendedMusic.blob,seconds:extendedMusic.seconds}:null,
+      narration:narration?{name:"Naracija.wav",blob:narration.blob,seconds:narration.seconds,current:narration.revision===revision}:null,
+      result:result?{name:"Finalna meditacija.wav",blob:result.blob,seconds:result.seconds,rate:result.rate,current:resultRevision===revision}:null,
+      speech:segments.flatMap(seg=>{const blob=speechBlobs.current.get(seg.key);return blob?[{key:seg.key,blob}]:[];})};
+  }
+  async function storeProject(copy=false){
+    if(!projectName.trim()||unsavedDraft||!begin("Lokalno čuvanje projekta"))return;
+    try{
+      const id=copy||!activeProject?crypto.randomUUID():activeProject.id;
+      const version=crypto.randomUUID();
+      const name=projectName.trim();
+      await saveProject(owner,{id,version,name,updatedAt:Date.now(),snapshot:snapshot()},copy?null:activeProject?.version??null);
+      setActiveProject({id,version});setProjectName(name);setStorageNotice("Projekat je sačuvan zajedno sa dosadašnjim zvukom. Nisu potrošeni AI krediti.");
+      await refreshStorage();
+    }catch(e){setStorageNotice(storageError(e));}finally{end();}
+  }
+  async function decodedTrack(track:SavedTrack|null){
+    if(!track)return null;
+    const buffer=await decodeAudio(await track.blob.arrayBuffer());
+    return {name:track.name,blob:track.blob,buffer};
+  }
+  async function openProject(id:string){
+    if(!window.confirm("Otvori sačuvani projekat? Trenutne nesačuvane izmene neće biti prenete.")||!begin("Lokalno čuvanje · otvaranje projekta"))return;
+    try{
+      const project=await getProject(owner,id);if(!project)throw new Error("Projekat nije pronađen.");
+      const p=project.snapshot;
+      const musicDecoded=await decodedTrack(p.music),voiceDecoded=await decodedTrack(p.imported);
+      const buffers=new Map<string,AudioBuffer>(),blobs=new Map<string,Blob>();
+      for(const segment of p.speech){buffers.set(segment.key,await decodeAudio(await segment.blob.arrayBuffer()));blobs.set(segment.key,segment.blob);}
+      // Restore the exact saved pronunciation if the shared dictionary was edited in the meantime.
+      const restoredOverrides={...p.overrides};
+      for(const [id,spoken] of Object.entries(p.resolved)){
+        const original=JSON.parse(id)[1] as string;
+        if(!(id in restoredOverrides)&&applyPronunciation(original,dictionary.rules)!==spoken)restoredOverrides[id]=spoken;
+      }
+      const makeTrack=(t:Awaited<ReturnType<typeof decodedTrack>>)=>t?{...t,url:URL.createObjectURL(t.blob)}:null;
+      const nextRevision=revision+1;
+      setTopic(p.topic);setStyle(p.style);setSuggestion(p.suggestion);setSuggestionFull(p.suggestionFull);setScript(p.script);setPause(p.pause);
+      setSettings({...DEFAULT_MIX,...p.settings});setMusicPrompt(p.musicPrompt);setMusicDuration(p.musicDuration);setVoiceOptions(p.voiceOptions);
+      setOverrides(restoredOverrides);setPerSentence(p.perSentence);selectSegment(0);setVoiceProgress(0);
+      speechCache.current=buffers;speechBlobs.current=blobs;
+      setMusic(makeTrack(musicDecoded));setImported(makeTrack(voiceDecoded));
+      setExtendedMusic(p.extended?{...p.extended,url:URL.createObjectURL(p.extended.blob)}:null);
+      setNarration(p.narration?{...p.narration,url:URL.createObjectURL(p.narration.blob),revision:p.narration.current?nextRevision:-1}:null);
+      setResult(p.result?{...p.result,url:URL.createObjectURL(p.result.blob)}:null);
+      setRevision(nextRevision);setResultRevision(p.result?.current?nextRevision:-1);
+      setActiveProject({id:project.id,version:project.version});setProjectName(project.name);
+      setStorageNotice("Projekat je otvoren, uključujući "+buffers.size+" sačuvanih glasovnih segmenata.");
+    }catch(e){setStorageNotice(storageError(e));}finally{end();}
+  }
+  function newProject(){
+    if(disabled||!window.confirm("Započni novi projekat? Pre toga sačuvaj sve što želiš da zadržiš."))return;
+    setActiveProject(null);setProjectName("");setTopic("");setStyle(STYLES[0]);setSuggestion("");setSuggestionFull(false);setScript("");setPause(4);
+    setSettings({...DEFAULT_MIX});setMusicPrompt(musicSample);setMusicDuration(60);setVoiceOptions(DEFAULT_VOICE);
+    setOverrides({});setPerSentence(false);selectSegment(0);setVoiceProgress(0);speechCache.current.clear();speechBlobs.current.clear();
+    setMusic(null);setImported(null);setExtendedMusic(null);setNarration(null);setResult(null);setResultRevision(-1);dirty();setStatus("");setError("");setStorageNotice("Novi projekat je spreman.");
+  }
+  async function removeSaved(store:"projects"|"assets",id:string,name:string){
+    if(!window.confirm('Obriši "'+name+'"? Ova radnja ne može da se poništi.')||!begin("Lokalno čuvanje · brisanje"))return;
+    try{await deleteRecord(owner,store,id);if(store==="projects"&&activeProject?.id===id)setActiveProject(null);
+      if(store==="assets"&&libraryPreview?.id===id)setLibraryPreview(null);
+      await refreshStorage();setStorageNotice("Stavka je obrisana.");}
+    catch(e){setStorageNotice(storageError(e));}finally{end();}
+  }
+  const assetChoices:{id:typeof assetSource;label:string;kind:AssetKind;track:SavedTrack|null}[]=[
+    {id:"music",label:"Originalna podloga",kind:"music",track:storedTrack(music)},
+    {id:"extended",label:"Produžena podloga",kind:"music",track:extendedMusic?{...extendedMusic,name:"Produžena podloga.wav"}:null},
+    {id:"imported",label:"Uvezena naracija",kind:"voice",track:storedTrack(imported)},
+    {id:"narration",label:"Gotova naracija",kind:"voice",track:narration?{...narration,name:"Naracija.wav"}:null},
+    {id:"result",label:"Finalni miks",kind:"mix",track:result?{...result,name:"Finalna meditacija.wav"}:null}
+  ];
+  const selectedAsset=assetChoices.find(a=>a.id===assetSource);
+  async function storeAsset(){
+    if(!selectedAsset?.track||!assetName.trim()||!begin("Lokalno čuvanje audio fajla"))return;
+    try{const t=selectedAsset.track;await saveAsset(owner,{name:assetName.trim(),blob:t.blob,seconds:t.seconds,kind:selectedAsset.kind,id:crypto.randomUUID(),createdAt:Date.now()});
+      setAssetName("");await refreshStorage();setStorageNotice("Audio je dodat u biblioteku bez novog AI zahteva.");}
+    catch(e){setStorageNotice(storageError(e));}finally{end();}
+  }
+  async function useAsset(id:string,action:"preview"|"music"|"voice"){
+    if(action==="music"&&music&&!window.confirm("Zameni trenutnu muzičku podlogu?"))return;
+    if(action==="voice"&&!window.confirm("Koristi ovu naraciju umesto trenutnog glasa iz skripte?"))return;
+    if(!begin("Lokalno čuvanje · učitavanje zvuka"))return;
+    try{const asset=await getAsset(owner,id);if(!asset)throw new Error("Audio nije pronađen.");
+      if(action==="preview")setLibraryPreview({id,url:URL.createObjectURL(asset.blob),name:asset.name+(asset.blob.type.includes("wav")?".wav":asset.blob.type.includes("mpeg")?".mp3":"")});
+      else{const buffer=await decodeAudio(await asset.blob.arrayBuffer());if(buffer.duration>2100)throw new Error("Audio je duži od 35 minuta.");
+        const track={name:asset.name,buffer,blob:asset.blob,url:URL.createObjectURL(asset.blob)};
+        if(action==="music"){setMusic(track);setExtendedMusic(null);}else{setImported(track);}
+        dirty();setStorageNotice("Audio je učitan iz biblioteke, bez AI zahteva.");
+      }
+    }catch(e){setStorageNotice(storageError(e));}finally{end();}
+  }
+  const sizeLabel=(bytes:number)=>(bytes/1024/1024).toLocaleString("sr-RS",{maximumFractionDigits:1})+" MB";
   return <>
+    <section className={s.card+" "+s.storage} id="my-projects">
+      <div className={s.cardHead}><span className={s.icon}><FolderOpen size={21}/></span><div><h2>Moji projekti</h2><p>Sačuvaj tekst, podešavanja, postojeću muziku, glasovne segmente i gotove snimke.</p></div></div>
+      <div className={s.storageBar}><label>Naziv projekta<input value={projectName} maxLength={100} disabled={disabled} onChange={e=>setProjectName(e.target.value)} placeholder="Npr. Meditacija za miran san"/></label><div className={s.row}><button className={s.primary} disabled={disabled||!storageReady||!projectName.trim()||unsavedDraft} onClick={()=>storeProject()}><Save size={16}/> {activeProject?"Sačuvaj izmene":"Sačuvaj projekat"}</button><button disabled={disabled||!storageReady||!activeProject||!projectName.trim()||unsavedDraft} onClick={()=>storeProject(true)}>Sačuvaj kao kopiju</button><button disabled={disabled} onClick={newProject}><Plus size={16}/> Novi projekat</button></div></div>
+      {unsavedDraft&&<p className={s.small}>Najpre sačuvaj korekciju izgovora.</p>}
+      <p className={s.small}>Sačuvano lokalno na ovom uređaju i adresi studija, ne u oblaku. Pre osvežavanja ili zatvaranja klikni Sačuvaj. Brisanje podataka pregledača može obrisati projekte; preuzmi važne audio fajlove kao rezervu. Pristupni kod se ne čuva.</p>
+      <details className={s.inset}><summary className={s.detailsSummary}>Sačuvani projekti ({projects.length})</summary>
+        {projects.length===0?<p>Nema sačuvanih projekata.</p>:<div className={s.savedList}>{projects.map(p=><div className={s.savedItem} key={p.id}><div><strong>{p.name}{activeProject?.id===p.id?" · otvoren":""}</strong><small>{new Date(p.updatedAt).toLocaleString("sr-RS")} · {formatTime(p.seconds)} · {sizeLabel(p.bytes)}</small></div><div className={s.row}><button disabled={disabled||!dictionary.loaded} onClick={()=>openProject(p.id)}>Otvori</button><button aria-label={"Obriši projekat "+p.name} disabled={disabled} onClick={()=>removeSaved("projects",p.id,p.name)}><Trash2 size={15}/></button></div></div>)}</div>}
+      </details>
+      <details className={s.inset} id="audio-library"><summary className={s.detailsSummary}><LibraryBig size={17}/> Moja audio biblioteka ({assets.length})</summary>
+        <p>Sačuvaj postojeći zvuk za sledeću meditaciju. Ponovno korišćenje ne troši AI kredite.</p>
+        <div className={s.storageBar}><label>Audio iz trenutnog projekta<select value={assetSource} disabled={disabled} onChange={e=>setAssetSource(e.target.value as typeof assetSource)}>{assetChoices.map(a=><option key={a.id} value={a.id}>{a.label}{a.track?" · "+formatTime(a.track.seconds):" · nema snimka"}</option>)}</select></label><label>Naziv u biblioteci<input value={assetName} maxLength={100} disabled={disabled} onChange={e=>setAssetName(e.target.value)} placeholder="Npr. Nežni klavir"/></label><button className={s.primary} disabled={disabled||!storageReady||!assetName.trim()||!selectedAsset?.track} onClick={storeAsset}><Save size={15}/> Dodaj u biblioteku</button></div>
+        {assets.length===0?<p>Nema sačuvanog zvuka.</p>:<div className={s.savedList}>{assets.map(a=><div className={s.savedItem} key={a.id}><div><strong>{a.name}</strong><small>{a.kind==="music"?"Muzika":a.kind==="voice"?"Naracija":"Završni miks"} · {formatTime(a.seconds)} · {sizeLabel(a.bytes)}</small></div><div className={s.row}><button disabled={disabled} onClick={()=>useAsset(a.id,"preview")}>Preslušaj / preuzmi</button>{a.kind!=="mix"&&<button disabled={disabled} onClick={()=>useAsset(a.id,a.kind==="music"?"music":"voice")}>{a.kind==="music"?"Koristi kao podlogu":"Koristi kao naraciju"}</button>}<button aria-label={"Obriši audio "+a.name} disabled={disabled} onClick={()=>removeSaved("assets",a.id,a.name)}><Trash2 size={15}/></button></div></div>)}</div>}
+        {libraryPreview&&<div className={s.track}><strong>{libraryPreview.name}</strong><audio key={libraryPreview.url} src={libraryPreview.url} controls preload="metadata"/><div className={s.row}><a href={libraryPreview.url} download={libraryPreview.name}><Download size={15}/> Preuzmi audio</a><button disabled={disabled} onClick={()=>setLibraryPreview(null)}>Zatvori</button></div></div>}
+      </details>
+      {storageNotice&&<p className={s.status} role="status">{storageNotice}</p>}
+    </section>
     <section className={s.access} id="studio-access">
       <div><strong><Mic2 size={18}/> Marijanin glas</strong><small>{speakerReady} · privatni ElevenLabs profil</small></div>
       <div><label htmlFor="access">Privatni pristupni kod</label><input id="access" type="password" autoComplete="off" placeholder="Kod studija (ne API ključ)" value={code} minLength={24} maxLength={256} disabled={disabled} onChange={e=>setCode(e.target.value)}/></div>
       <div className={s.services}><span>AI pisanje: {ready.script?"podešeno":"nije podešeno"}</span><span>AI glas: {ready.voice?"podešeno":"nije podešeno"}</span><span>AI muzika: {ready.music?"ključ podešen":"nije podešeno"}</span></div>
     </section>
-    <p className={s.small}>AI zahtevi troše kredite na odgovarajućem servisu. Učitavanje sopstvenog zvuka, obrada efekata i WAV izvoz rade lokalno bez API ključa. Projekat se za sada ne čuva u oblaku.</p>
-    <div className={s.activity} aria-live="polite">{busy&&<span>{busy}…</span>}{!busy&&error&&<span role="alert" className={s.activityError}>{error}</span>}{!busy&&!error&&status&&<span>{status}</span>}{busy&&<button onClick={stop}>Zaustavi</button>}</div>
+    <p className={s.small}>AI zahtevi troše kredite na odgovarajućem servisu. Učitavanje sopstvenog zvuka, obrada efekata i WAV izvoz rade lokalno bez API ključa. Projekat možeš sačuvati lokalno u odeljku Moji projekti.</p>
+    <div className={s.activity} aria-live="polite">{busy&&<span>{busy}…</span>}{!busy&&error&&<span role="alert" className={s.activityError}>{error}</span>}{!busy&&!error&&status&&<span>{status}</span>}{busy&&!busy.startsWith("Lokalno čuvanje")&&<button onClick={stop}>Zaustavi</button>}</div>
     <div className={s.grid}>
       <section className={s.card}>
         <div className={s.cardHead}><span className={s.icon}><Sparkles size={21}/></span><div><h2>Tekst i naracija</h2><p>Napiši ili generiši meditaciju i odobri finalnu skriptu.</p></div></div>
@@ -276,10 +406,10 @@ export default function MeditationEditor({ready}:{ready:Ready}){
     </div>
     <section className={s.output}>
       <div className={s.cardHead}><span className={s.icon}><AudioLines size={24}/></span><div><h2>Finalna meditacija</h2><p>{imported?"Uvezeni glas":`${speech.length} govornih segmenata · ${missing} novih AI zahteva`} · cilj najmanje {settings.duration} min</p></div></div>
-      <p className={s.small}>Miks ne skraćuje sadržaj ako je naracija duža od cilja. Kraći snimak se dopunjava muzikom ili tišinom. Već generisani segmenti ostaju u memoriji dok je stranica otvorena. Izmene efekata ne šalju nove AI zahteve; promene modela, stila ili izgovora mogu zahtevati novi glas za pogođene segmente.</p>
+      <p className={s.small}>Miks ne skraćuje sadržaj ako je naracija duža od cilja. Kraći snimak se dopunjava muzikom ili tišinom. Već generisani segmenti se ponovo koriste dok je stranica otvorena i kada sačuvaš pa otvoriš projekat. Izmene efekata ne šalju nove AI zahteve; promene modela, stila ili izgovora mogu zahtevati novi glas za pogođene segmente.</p>
       <div className={s.row}>
         <button className={s.primary} disabled={disabled||!voiceUsable||(!imported&&unsavedDraft)} onClick={()=>build("mix")}><AudioWaveform size={18}/>{imported||speech.length>0&&missing===0?"Obradi i napravi miks":"Generiši glas i napravi miks"}</button>
-        {disabled&&<button onClick={stop}>Zaustavi</button>}
+        {disabled&&!busy.startsWith("Lokalno čuvanje")&&<button onClick={stop}>Zaustavi</button>}
         {result&&<a className={s.primary} href={result.url} download="digital-soul-meditacija.wav"><Download size={18}/> {resultRevision===revision?"Preuzmi WAV":"Preuzmi prethodni WAV"}</a>}
       </div>
       {voiceBlock&&<p role="status" className={s.blockReason}>{voiceBlock} <a className={s.backToText} href={!canPay&&speech.length>0&&ready.voice?"#studio-access":"#final-script"}>{!canPay&&speech.length>0&&ready.voice?"Idi na kod":"Idi na tekst"}</a></p>}{!imported&&unsavedDraft&&<p className={s.blockReason}>Sačuvaj korekciju izgovora pre miksa.</p>}

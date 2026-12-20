@@ -26,7 +26,7 @@ export default async function VoiceLab() {
         <h1>Voice <em>Lab</em></h1>
         <p>Marijanin glas, meditacije i profesionalna audio obrada na jednom mestu.</p>
       </div>
-      <LabWorkspace ready={meditationAvailability()}/>
+      <LabWorkspace ready={meditationAvailability()} owner={user.id}/>
     </div>
   </main>;
 }

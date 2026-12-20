@@ -17,7 +17,7 @@ export default async function MeditationStudio(){
   return <main className={s.page}>
     <header className={s.header}><Link href="/radni-prostor"><ArrowLeft size={17}/> Radni prostor</Link><span><AudioWaveform size={22}/> Digital Soul Studio</span></header>
     <div className={s.wrap}><div className={s.heading}><div className={s.overline}><LockKeyhole size={14}/> PRIVATNI STUDIO</div><h1>Meditation <em>Studio</em></h1><p>Od prve rečenice do završnog zvuka — napiši, snimi, miksuj i izvezi svoju meditaciju.</p></div>
-      <MeditationEditor ready={meditationAvailability()}/>
+      <MeditationEditor ready={meditationAvailability()} owner={user.id}/>
     </div>
   </main>;
 }
