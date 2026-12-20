@@ -1,6 +1,6 @@
 export type AudioPart = {type:"speech";buffer:AudioBuffer}|{type:"silence";seconds:number};
-export type MixSettings={duration:number;speed:number;reverb:number;echo:number;decay:number;voiceLevel:number;musicLevel:number;musicBedSeconds:0|300|600;musicRepeat:boolean;musicStart:number;musicEnd:number;fadeIn:number;fadeOut:number;duck:boolean;intro:number;outro:number};
-export const DEFAULT_MIX:MixSettings={duration:3,speed:1,reverb:12,echo:0,decay:2,voiceLevel:100,musicLevel:15,musicBedSeconds:0,musicRepeat:true,musicStart:0,musicEnd:0,fadeIn:4,fadeOut:8,duck:true,intro:2,outro:5};
+export type MixSettings={duration:number;speed:number;reverb:number;echo:number;decay:number;voiceLevel:number;musicLevel:number;musicBedSeconds:0|300|600;musicRepeat:boolean;musicStart:number;musicEnd:number;fadeIn:number;fadeOut:number;duck:boolean;intro:number;outro:number;voiceLow:number;voiceMid:number;voiceHigh:number;musicLow:number;musicMid:number;musicHigh:number;voiceCleanup:boolean;voiceNormalize:boolean};
+export const DEFAULT_MIX:MixSettings={duration:3,speed:1,reverb:12,echo:0,decay:2,voiceLevel:100,musicLevel:15,musicBedSeconds:0,musicRepeat:true,musicStart:0,musicEnd:0,fadeIn:4,fadeOut:8,duck:true,intro:2,outro:5,voiceLow:0,voiceMid:0,voiceHigh:0,musicLow:0,musicMid:0,musicHigh:0,voiceCleanup:false,voiceNormalize:false};
 
 export async function decodeAudio(data: ArrayBuffer) {
   const ctx=new AudioContext();
@@ -140,6 +140,48 @@ export function musicDuckWindows(windows:{start:number;end:number}[]){
   }
   return merged;
 }
+// Optional clean-up is deliberately conservative: no hard noise gate and
+// no gain boost above 6 dB. Original source buffers are never modified.
+export function peakNormalizationGain(parts:AudioPart[]){
+  let peak=0;
+  for(const part of parts)if(part.type==="speech"){
+    for(let c=0;c<part.buffer.numberOfChannels;c++){
+      const data=part.buffer.getChannelData(c);
+      for(let i=0;i<data.length;i++)peak=Math.max(peak,Math.abs(data[i]));
+    }
+  }
+  return Number.isFinite(peak)&&peak>0.0001?Math.min(2,.5/peak):1;
+}
+export function quietVoiceEnvelope(buffer:SampleBuffer){
+  const block=Math.max(1,Math.round(buffer.sampleRate*.05));
+  const levels:number[]=[],channels=Array.from({length:buffer.numberOfChannels},(_,c)=>buffer.getChannelData(c));
+  for(let i=0;i<buffer.length;i+=block){
+    let sum=0,count=0;for(const c of channels)for(let j=i;j<Math.min(i+block,buffer.length);j++){sum+=c[j]*c[j];count++;}
+    levels.push(Math.sqrt(sum/Math.max(1,count)));
+  }
+  return levels.map((level,i)=>{
+    // Preserve syllable beginnings and tails; the quietest frames never mute.
+    const nearby=Math.max(level,levels[i-1]??0,levels[i+1]??0,levels[i+2]??0);
+    const db=20*Math.log10(Math.max(nearby,.000001));
+    return {seconds:i*block/buffer.sampleRate,gain:Math.max(.4,Math.min(1,.4+(db+55)*.6/15))};
+  });
+}
+type EQ={low:number;mid:number;high:number;cleanup?:boolean};
+export function eqPlan(eq:EQ){
+  const bands:{type:BiquadFilterType;frequency:number;gain?:number;Q?:number}[]=[];
+  if(eq.cleanup)bands.push({type:"highpass",frequency:75,Q:.707});
+  for(const [type,frequency,gain] of [["lowshelf",150,eq.low],["peaking",1200,eq.mid],["highshelf",4500,eq.high]] as const){
+    if(Number.isFinite(gain)&&gain!==0)bands.push({type,frequency,gain:Math.max(-12,Math.min(12,gain)),...(type==="peaking"?{Q:.8}:{})});
+  }
+  return bands;
+}
+function eqChain(ctx:OfflineAudioContext,eq:EQ){
+  const bands=eqPlan(eq);
+  if(!bands.length)return null;
+  const filters=bands.map(b=>{const f=ctx.createBiquadFilter();f.type=b.type;f.frequency.value=b.frequency;if(b.gain!==undefined)f.gain.value=b.gain;if(b.Q!==undefined)f.Q.value=b.Q;return f;});
+  for(let i=1;i<filters.length;i++)filters[i-1].connect(filters[i]);
+  return {input:filters[0],output:filters[filters.length-1]};
+}
 export async function renderMix(parts:AudioPart[],music:AudioBuffer|null,settings:MixSettings){
   if(!parts.some(p=>p.type==="speech"))throw new Error("Prvo učitaj ili generiši naraciju.");
   const timeline=planMixTimeline(toTimelineParts(parts),settings,music?.duration??0);
@@ -149,23 +191,34 @@ export async function renderMix(parts:AudioPart[],music:AudioBuffer|null,setting
   const rate=duration<=600?44100:32000;
   const ctx=new OfflineAudioContext(2,Math.ceil(duration*rate),rate);
   const voice=ctx.createGain(),comp=ctx.createDynamicsCompressor(),master=ctx.createGain();
-  voice.gain.value=settings.voiceLevel/100;master.gain.value=.88;comp.threshold.value=-10;comp.knee.value=12;comp.ratio.value=3;comp.attack.value=.004;comp.release.value=.24;
+  voice.gain.value=settings.voiceLevel/100*(settings.voiceNormalize?peakNormalizationGain(parts):1);master.gain.value=.88;comp.threshold.value=-10;comp.knee.value=12;comp.ratio.value=3;comp.attack.value=.004;comp.release.value=.24;
   voice.connect(comp);comp.connect(master);master.connect(ctx.destination);
   const echo=Math.max(0,settings.echo)/100,reverb=settings.reverb/100*(1-Math.max(0,-settings.echo)/100);
   let convolver:ConvolverNode|null=null,delay:DelayNode|null=null;
   if(reverb>0){convolver=ctx.createConvolver();convolver.buffer=impulse(ctx,settings.decay);const gain=ctx.createGain();gain.gain.value=reverb*.55;convolver.connect(gain);gain.connect(voice);}
   if(echo>0){delay=ctx.createDelay(2);delay.delayTime.value=.42;const gain=ctx.createGain(),feedback=ctx.createGain();gain.gain.value=echo*.48;feedback.gain.value=Math.min(.5,echo*1.35);delay.connect(gain);gain.connect(voice);delay.connect(feedback);feedback.connect(delay);}
+  const voiceEQ=eqChain(ctx,{low:settings.voiceLow,mid:settings.voiceMid,high:settings.voiceHigh,cleanup:settings.voiceCleanup});
+  function connectVoice(node:AudioNode){node.connect(voice);if(convolver)node.connect(convolver);if(delay)node.connect(delay);}
+  if(voiceEQ)connectVoice(voiceEQ.output);
   const windows:{start:number;end:number}[]=[];
   for(const [i,part] of parts.entries()){
     if(part.type==="silence")continue;
     const {start,end}=timeline.clips[i];
-    const source=ctx.createBufferSource();source.buffer=part.buffer;source.playbackRate.value=settings.speed;source.connect(voice);if(convolver)source.connect(convolver);if(delay)source.connect(delay);
+    const source=ctx.createBufferSource();source.buffer=part.buffer;source.playbackRate.value=settings.speed;
+    let signal:AudioNode=source;
+    if(settings.voiceCleanup){
+      const gate=ctx.createGain();source.connect(gate);signal=gate;
+      const envelope=quietVoiceEnvelope(part.buffer);
+      if(envelope.length){gate.gain.setValueAtTime(envelope[0].gain,start);
+        for(const point of envelope.slice(1))gate.gain.linearRampToValueAtTime(point.gain,start+point.seconds/settings.speed);}
+    }
+    if(voiceEQ)signal.connect(voiceEQ.input);else connectVoice(signal);
     source.start(start);windows.push({start,end});
   }
   if(music&&timeline.music){
     const bed=ctx.createBufferSource(),gain=ctx.createGain(),volume=ctx.createGain(),duck=ctx.createGain();
     const playback=timeline.music;
-    configureMusic(bed,music,playback.seconds);bed.connect(gain);gain.connect(duck);duck.connect(volume);volume.connect(master);volume.gain.value=settings.musicLevel/100;
+    configureMusic(bed,music,playback.seconds);bed.connect(gain);gain.connect(duck);duck.connect(volume);const musicEQ=eqChain(ctx,{low:settings.musicLow,mid:settings.musicMid,high:settings.musicHigh});if(musicEQ){volume.connect(musicEQ.input);musicEQ.output.connect(master);}else volume.connect(master);volume.gain.value=settings.musicLevel/100;
     fadeMusic(gain.gain,playback.seconds,settings.fadeIn,settings.fadeOut,playback.start);
     duck.gain.value=1;
     if(settings.duck){
@@ -212,7 +265,7 @@ export function captureProductionPreset(raw:unknown,defaultPause:unknown):Produc
   const r=raw&&typeof raw==="object"?raw as Record<string,unknown>:{};
   const number=(key:keyof MixSettings,min:number,max:number)=>typeof r[key]==="number"&&Number.isFinite(r[key])?Math.min(max,Math.max(min,r[key] as number)):DEFAULT_MIX[key] as number;
   const choice=(key:keyof MixSettings,choices:readonly number[])=>typeof r[key]==="number"&&choices.includes(r[key] as number)?r[key] as number:DEFAULT_MIX[key] as number;
-  const bool=(key:"musicRepeat"|"duck")=>typeof r[key]==="boolean"?r[key] as boolean:DEFAULT_MIX[key];
+  const bool=(key:"musicRepeat"|"duck"|"voiceCleanup"|"voiceNormalize")=>typeof r[key]==="boolean"?r[key] as boolean:DEFAULT_MIX[key];
   return {settings:{
     duration:choice("duration",durations),speed:number("speed",.8,1.15),
     reverb:number("reverb",0,40),echo:number("echo",-100,35),decay:number("decay",.5,4),
@@ -220,7 +273,8 @@ export function captureProductionPreset(raw:unknown,defaultPause:unknown):Produc
     musicBedSeconds:choice("musicBedSeconds",[0,300,600]) as 0|300|600,musicRepeat:bool("musicRepeat"),
     musicStart:number("musicStart",0,2100),musicEnd:number("musicEnd",0,2100),
     fadeIn:number("fadeIn",0,20),fadeOut:number("fadeOut",0,30),duck:bool("duck"),
-    intro:number("intro",0,30),outro:number("outro",0,60)
+    intro:number("intro",0,30),outro:number("outro",0,60),
+    voiceLow:number("voiceLow",-12,12),voiceMid:number("voiceMid",-12,12),voiceHigh:number("voiceHigh",-12,12),musicLow:number("musicLow",-12,12),musicMid:number("musicMid",-12,12),musicHigh:number("musicHigh",-12,12),voiceCleanup:bool("voiceCleanup"),voiceNormalize:bool("voiceNormalize")
   },defaultPause:typeof defaultPause==="number"&&pauseChoices.includes(defaultPause)?defaultPause:4};
 }
 export function applyProductionPreset(current:MixSettings,preset:ProductionPreset,includeTiming:boolean):ProductionPreset{

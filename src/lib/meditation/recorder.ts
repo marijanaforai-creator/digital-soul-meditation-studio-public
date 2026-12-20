@@ -22,7 +22,7 @@ export function microphoneError(error:unknown){
   return "Snimanje nije uspelo. Proveri mikrofon i koristi ažuriran pregledač.";
 }
 type CapturePhase="requesting"|"recording"|"paused"|"finishing";
-type Callbacks={phase:(state:CapturePhase)=>void;elapsed:(seconds:number)=>void;complete:(blob:Blob)=>void;error:(message:string)=>void};
+export type CaptureCallbacks={phase:(state:CapturePhase)=>void;elapsed:(seconds:number)=>void;complete:(blob:Blob,quality?:import("./recording-quality").RecordingQuality)=>void;error:(message:string)=>void};
 type Platform={
   request:()=>Promise<MediaStream>;
   create:(stream:MediaStream)=>MediaRecorder;
@@ -54,9 +54,9 @@ export class LocalMicrophoneCapture{
   private size=0;
   private timer:ReturnType<typeof setInterval>|null=null;
   private clock=new RecordingClock();
-  private callbacks:Callbacks;
+  private callbacks:CaptureCallbacks;
   private platform:Platform;
-  constructor(callbacks:Callbacks,platform:Platform=browserPlatform()){this.callbacks=callbacks;this.platform=platform;}
+  constructor(callbacks:CaptureCallbacks,platform:Platform=browserPlatform()){this.callbacks=callbacks;this.platform=platform;}
   async start(){
     if(this.disposed||this.started)return;
     this.started=true;

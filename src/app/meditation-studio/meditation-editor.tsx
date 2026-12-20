@@ -419,6 +419,22 @@ export default function MeditationEditor({ready,owner,onRecordingLockChange}:{re
         <section className={s.card} id="production-controls">
           <div className={s.cardHead}><span className={s.icon}><SlidersHorizontal size={21}/></span><div><h2>Profesionalna obrada</h2><p>Podesi odnos glasa, prostora, muzike i tišine.</p></div></div>
           <div className={s.row}><a href="#production-presets"><SlidersHorizontal size={15}/> Izaberi produkcijski šablon</a></div>
+          <details className={s.inset} id="equalizer">
+            <summary className={s.detailsSummary}><SlidersHorizontal size={17}/> Ekvilajzer i čišćenje zvuka</summary>
+            <p>Ne menjaju se originalni snimci. Efekti se primenjuju tek u sledećem finalnom miksu.</p>
+            <h3>Glas</h3>
+            <Range label="Niski tonovi · toplina" value={settings.voiceLow??0} min={-12} max={12} suffix=" dB" onChange={v=>mix("voiceLow",v)} disabled={disabled}/>
+            <Range label="Srednji tonovi · jasnoća" value={settings.voiceMid??0} min={-12} max={12} suffix=" dB" onChange={v=>mix("voiceMid",v)} disabled={disabled}/>
+            <Range label="Visoki tonovi · oštrina" value={settings.voiceHigh??0} min={-12} max={12} suffix=" dB" onChange={v=>mix("voiceHigh",v)} disabled={disabled}/>
+            <label className={s.check}><input type="checkbox" checked={settings.voiceCleanup??false} disabled={disabled} onChange={e=>mix("voiceCleanup",e.target.checked)}/> Ublaži duboko brujanje i šum u pauzama</label>
+            <label className={s.check}><input type="checkbox" checked={settings.voiceNormalize??false} disabled={disabled} onChange={e=>mix("voiceNormalize",e.target.checked)}/> Normalizuj vrhove glasa (najviše +6 dB)</label>
+            <p className={s.small}>Ublažavanje šuma ne može vratiti izgubljene reči niti ukloniti šum preklopljen sa govorom.</p>
+            <h3>Muzika</h3>
+            <Range label="Niski tonovi" value={settings.musicLow??0} min={-12} max={12} suffix=" dB" onChange={v=>mix("musicLow",v)} disabled={disabled}/>
+            <Range label="Srednji tonovi" value={settings.musicMid??0} min={-12} max={12} suffix=" dB" onChange={v=>mix("musicMid",v)} disabled={disabled}/>
+            <Range label="Visoki tonovi" value={settings.musicHigh??0} min={-12} max={12} suffix=" dB" onChange={v=>mix("musicHigh",v)} disabled={disabled}/>
+            <div className={s.row}><button disabled={disabled} onClick={()=>{setSettings(old=>({...old,voiceHigh:-4,musicHigh:-4}));dirty();}}>Mekši visoki tonovi</button><button disabled={disabled} onClick={()=>{setSettings(old=>({...old,voiceLow:0,voiceMid:0,voiceHigh:0,musicLow:0,musicMid:0,musicHigh:0,voiceCleanup:false,voiceNormalize:false}));dirty();}}>Vrati neutralan zvuk</button></div>
+          </details>
           <Range label="Brzina glasa" value={settings.speed} min={.8} max={1.15} step={.05} suffix="×" onChange={v=>mix("speed",v)} disabled={disabled}/><p className={s.small}>Brzina obrade utiče i na visinu tona.</p>
           <Range label="Jačina glasa" value={settings.voiceLevel} min={40} max={120} suffix="%" onChange={v=>mix("voiceLevel",v)} disabled={disabled}/>
           <Range label="Reverb · prostorni efekat" value={settings.reverb} min={0} max={40} suffix="%" onChange={v=>mix("reverb",v)} disabled={disabled}/>
