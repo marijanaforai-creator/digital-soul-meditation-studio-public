@@ -25,18 +25,50 @@ export function audioBufferToWav(buffer:Pick<AudioBuffer,"numberOfChannels"|"len
   for(let i=0;i<length;i++)for(let c=0;c<channels;c++){const x=Math.max(-1,Math.min(1,data[c][i]*gain));view.setInt16(off,x<0?x*32768:x*32767,true);off+=2;}
   return new Blob([bytes],{type:"audio/wav"});
 }
-function loopMusic(buffer:AudioBuffer){
-  // Crossfade the original tail into its head, so repeating the bed avoids clicks.
-  const frames=Math.floor(Math.min(1.5,buffer.duration/4)*buffer.sampleRate);
+// Find a useful repeat region without changing the original audio. AI music
+// often starts/ends with a fade or silence; repeating those edges makes holes.
+type SampleBuffer=Pick<AudioBuffer,"length"|"sampleRate"|"numberOfChannels"|"getChannelData">;
+export function musicLoopRegion(buffer:SampleBuffer){
+  const {length,sampleRate}=buffer;
+  const block=Math.max(1,Math.round(sampleRate*.25));
+  const levels:number[]=[];
+  const channels=Array.from({length:buffer.numberOfChannels},(_,c)=>buffer.getChannelData(c));
+  const stride=Math.max(1,Math.floor(sampleRate/8000));
+  for(let start=0;start<length;start+=block){
+    let sum=0,n=0;
+    for(const samples of channels)for(let i=start;i<Math.min(length,start+block);i+=stride){sum+=samples[i]*samples[i];n++;}
+    levels.push(Math.sqrt(sum/Math.max(1,n)));
+  }
+  const sorted=[...levels].sort((a,b)=>a-b),typical=sorted[Math.floor(sorted.length*.65)]??0;
+  if(length<sampleRate*4||typical<.0001)return {start:0,end:length};
+  const limit=Math.min(Math.floor(length*.18/block),Math.floor(sampleRate*12/block));
+  const threshold=typical*.55;
+  let first=0,last=levels.length-1;
+  while(first<limit&&levels[first]<threshold)first++;
+  while(last>=levels.length-limit&&levels[last]<threshold)last--;
+  const start=first*block,end=Math.min(length,(last+1)*block);
+  return end-start>=sampleRate*2?{start,end}:{start:0,end:length};
+}
+export function loopMusic(buffer:AudioBuffer){
+  const {start,end}=musicLoopRegion(buffer);
+  const frames=Math.floor(Math.min(3*buffer.sampleRate,(end-start)/4));
   if(frames<2)return buffer;
-  const length=buffer.length-frames;
+  const length=end-start-frames;
   const loop=new AudioBuffer({length,numberOfChannels:buffer.numberOfChannels,sampleRate:buffer.sampleRate});
+  // Equal-power transition for unrelated sounds; compensate for positively
+  // correlated sections to avoid a sudden increase in loudness at the join.
+  let xy=0,xx=0,yy=0;
+  for(let c=0;c<buffer.numberOfChannels;c++){
+    const src=buffer.getChannelData(c);
+    for(let i=0;i<frames;i+=4){const a=src[end-frames+i],b=src[start+i];xy+=a*b;xx+=a*a;yy+=b*b;}
+  }
+  const correlation=xx>0&&yy>0?Math.max(0,Math.min(1,xy/Math.sqrt(xx*yy))):0;
   for(let c=0;c<buffer.numberOfChannels;c++){
     const src=buffer.getChannelData(c),dst=loop.getChannelData(c);
-    dst.set(src.subarray(frames));
+    dst.set(src.subarray(start+frames,end));
     for(let i=0;i<frames;i++){
-      const fade=i/(frames-1);const offset=length-frames+i;
-      dst[offset]=src[buffer.length-frames+i]*Math.cos(fade*Math.PI/2)+src[i]*Math.sin(fade*Math.PI/2);
+      const fade=i/(frames-1),a=Math.cos(fade*Math.PI/2),b=Math.sin(fade*Math.PI/2);
+      dst[length-frames+i]=(src[end-frames+i]*a+src[start+i]*b)/Math.sqrt(1+2*correlation*a*b);
     }
   }
   return loop;
@@ -98,6 +130,16 @@ function toTimelineParts(parts:AudioPart[]):TimelinePart[]{
 export function getMixDuration(parts:AudioPart[],settings:MixSettings){
   return planMixTimeline(toTimelineParts(parts),settings).duration;
 }
+export function musicDuckWindows(windows:{start:number;end:number}[]){
+  const merged:{start:number;end:number}[]=[];
+  for(const w of windows){
+    const last=merged[merged.length-1];
+    // Preserve a steady bed in natural speech pauses instead of cycling volume.
+    if(last&&w.start-last.end<=2.5)last.end=Math.max(last.end,w.end);
+    else merged.push({...w});
+  }
+  return merged;
+}
 export async function renderMix(parts:AudioPart[],music:AudioBuffer|null,settings:MixSettings){
   if(!parts.some(p=>p.type==="speech"))throw new Error("Prvo učitaj ili generiši naraciju.");
   const timeline=planMixTimeline(toTimelineParts(parts),settings,music?.duration??0);
@@ -123,14 +165,16 @@ export async function renderMix(parts:AudioPart[],music:AudioBuffer|null,setting
   if(music&&timeline.music){
     const bed=ctx.createBufferSource(),gain=ctx.createGain(),volume=ctx.createGain(),duck=ctx.createGain();
     const playback=timeline.music;
-    configureMusic(bed,music,playback.seconds);bed.connect(gain);gain.connect(duck);duck.connect(volume);volume.connect(comp);volume.gain.value=settings.musicLevel/100;
+    configureMusic(bed,music,playback.seconds);bed.connect(gain);gain.connect(duck);duck.connect(volume);volume.connect(master);volume.gain.value=settings.musicLevel/100;
     fadeMusic(gain.gain,playback.seconds,settings.fadeIn,settings.fadeOut,playback.start);
     duck.gain.value=1;
     if(settings.duck){
-      // Keep automation sorted and merge adjacent speech windows to avoid rapid pumping.
-      const merged:{start:number;end:number}[]=[];
-      for(const w of windows){const last=merged[merged.length-1];if(last&&w.start-last.end<.6)last.end=w.end;else merged.push({...w});}
-      for(const w of merged){duck.gain.setTargetAtTime(.38,Math.max(0,w.start-.15),.08);duck.gain.setTargetAtTime(1,w.end,.45);}
+      // Gentle ducking: never reduce more than 28%, with slow recovery.
+      // The music bypasses the voice compressor so loud words do not pump the bed.
+      for(const w of musicDuckWindows(windows)){
+        duck.gain.setTargetAtTime(.72,Math.max(0,w.start-.35),.22);
+        duck.gain.setTargetAtTime(1,w.end,.8);
+      }
     }
     bed.start(playback.start);bed.stop(playback.end);
   }

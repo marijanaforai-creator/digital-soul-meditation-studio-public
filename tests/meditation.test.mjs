@@ -101,12 +101,12 @@ test("editing one pause preserves speech segmentation and text, including leadin
   assert.equal(editPause(script,3,2),script);
 });
 test("renderer schedules positioned music and fades on the same clock as the timeline",async()=>{
-  const nodes=[],gains=[];
-  const param=()=>({value:0,events:[],setValueAtTime(v,t){this.events.push(["set",v,t]);},linearRampToValueAtTime(v,t){this.events.push(["ramp",v,t]);},setTargetAtTime(){}});
+  const nodes=[],gains=[],compressors=[];
+  const param=()=>({value:0,events:[],setValueAtTime(v,t){this.events.push(["set",v,t]);},linearRampToValueAtTime(v,t){this.events.push(["ramp",v,t]);},setTargetAtTime(v,t,tau){this.events.push(["target",v,t,tau]);}});
   globalThis.OfflineAudioContext=class{
     constructor(){this.destination={};}
-    createGain(){const n={gain:param(),connect(){}};gains.push(n);return n;}
-    createDynamicsCompressor(){return {threshold:param(),knee:param(),ratio:param(),attack:param(),release:param(),connect(){}};}
+    createGain(){const n={gain:param(),connect(target){this.target=target}};gains.push(n);return n;}
+    createDynamicsCompressor(){const n={threshold:param(),knee:param(),ratio:param(),attack:param(),release:param(),connect(){}};compressors.push(n);return n;}
     createBufferSource(){const n={playbackRate:param(),starts:[],stops:[],connect(){},start(t){this.starts.push(t)},stop(t){this.stops.push(t)}};nodes.push(n);return n;}
     async startRendering(){return {numberOfChannels:1,length:4,sampleRate:44100,duration:60,getChannelData(){return new Float32Array(4)}};}
   };
@@ -116,5 +116,52 @@ test("renderer schedules positioned music and fades on the same clock as the tim
     assert.deepEqual(nodes.map(n=>[n.starts,n.stops]),[[[2],[]],[[7],[]],[[10],[25]]]);
     assert.deepEqual(gains[2].gain.events,[["set",0,10],["ramp",1,13],["set",1,21],["ramp",0,25]]);
     assert.equal(nodes[2].loop,false);
+    assert.equal(gains[0].target,compressors[0]);
+    assert.equal(gains[3].target,gains[1]);
+    assert.deepEqual(gains[4].gain.events.filter(e=>e[0]==="target").map(e=>e[1]),[.72,1,.72,1]);
   }finally{delete globalThis.OfflineAudioContext;}
+});
+
+import {musicLoopRegion,loopMusic,musicDuckWindows} from "../src/lib/meditation/audio.ts";
+test("repeat region avoids quiet AI music edges but leaves a normal track unchanged",()=>{
+  const sampleRate=1000,length=30000;
+  const samples=new Float32Array(length);
+  for(let i=0;i<length;i++){
+    const envelope=Math.min(1,Math.max(0,(i-2000)/1000),Math.max(0,(length-2000-i)/1000));
+    samples[i]=.3*Math.sin(i*2*Math.PI*13/sampleRate)*envelope;
+  }
+  const buffer={length,sampleRate,numberOfChannels:1,getChannelData:()=>samples};
+  const region=musicLoopRegion(buffer);
+  assert.ok(region.start>=2000&&region.start<4000);
+  assert.ok(region.end<=28000&&region.end>26000);
+  samples.fill(.2);
+  assert.deepEqual(musicLoopRegion(buffer),{start:0,end:length});
+  samples.fill(0);
+  assert.deepEqual(musicLoopRegion(buffer),{start:0,end:length});
+});
+test("loop removes long edge silence and does not amplify identical overlap",()=>{
+  const previous=globalThis.AudioBuffer;
+  globalThis.AudioBuffer=class {
+    constructor({length,numberOfChannels,sampleRate}){
+      Object.assign(this,{length,numberOfChannels,sampleRate,duration:length/sampleRate});
+      this.channels=Array.from({length:numberOfChannels},()=>new Float32Array(length));
+    }
+    getChannelData(c){return this.channels[c];}
+  };
+  try{
+    const buffer=new AudioBuffer({length:30000,numberOfChannels:2,sampleRate:1000});
+    for(let c=0;c<2;c++)buffer.getChannelData(c).fill(.4,2000,28000);
+    const loop=loopMusic(buffer);
+    assert.equal(loop.length,23000);
+    for(let c=0;c<2;c++){
+      const samples=loop.getChannelData(c);
+      assert.ok(samples.every(x=>Math.abs(x-.4)<.00001));
+      assert.ok(Math.abs(samples[0]-samples.at(-1))<.00001);
+      assert.equal(buffer.getChannelData(c)[0],0);
+      assert.equal(buffer.getChannelData(c).at(-1),0);
+    }
+  }finally{if(previous)globalThis.AudioBuffer=previous;else delete globalThis.AudioBuffer;}
+});
+test("gentle ducking merges speech across normal pauses but recovers during longer pauses",()=>{
+  assert.deepEqual(musicDuckWindows([{start:1,end:3},{start:5,end:8},{start:12,end:15}]),[{start:1,end:8},{start:12,end:15}]);
 });
