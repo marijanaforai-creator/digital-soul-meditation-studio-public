@@ -1,6 +1,6 @@
 export type AudioPart = {type:"speech";buffer:AudioBuffer}|{type:"silence";seconds:number};
-export type MixSettings={duration:number;speed:number;reverb:number;echo:number;decay:number;voiceLevel:number;musicLevel:number;fadeIn:number;fadeOut:number;duck:boolean;intro:number;outro:number};
-export const DEFAULT_MIX:MixSettings={duration:3,speed:1,reverb:12,echo:0,decay:2,voiceLevel:100,musicLevel:15,fadeIn:4,fadeOut:8,duck:true,intro:2,outro:5};
+export type MixSettings={duration:number;speed:number;reverb:number;echo:number;decay:number;voiceLevel:number;musicLevel:number;musicBedSeconds:0|300|600;musicRepeat:boolean;fadeIn:number;fadeOut:number;duck:boolean;intro:number;outro:number};
+export const DEFAULT_MIX:MixSettings={duration:3,speed:1,reverb:12,echo:0,decay:2,voiceLevel:100,musicLevel:15,musicBedSeconds:0,musicRepeat:true,fadeIn:4,fadeOut:8,duck:true,intro:2,outro:5};
 
 export async function decodeAudio(data: ArrayBuffer) {
   const ctx=new AudioContext();
@@ -41,6 +41,38 @@ function loopMusic(buffer:AudioBuffer){
   }
   return loop;
 }
+export function getMusicPlaybackPlan(sourceSeconds:number,mixSeconds:number,bedSeconds:0|300|600,repeat:boolean){
+  if(!Number.isFinite(sourceSeconds)||sourceSeconds<=0||!Number.isFinite(mixSeconds)||mixSeconds<=0)return {seconds:0,loop:false};
+  const seconds=Math.min(mixSeconds,repeat?mixSeconds:bedSeconds||sourceSeconds);
+  return {seconds,loop:seconds>sourceSeconds};
+}
+function configureMusic(source:AudioBufferSourceNode,buffer:AudioBuffer,seconds:number){
+  const loop=seconds>buffer.duration;
+  source.buffer=loop?loopMusic(buffer):buffer;
+  source.loop=loop;
+}
+function fadeMusic(gain:AudioParam,seconds:number,fadeInSeconds:number,fadeOutSeconds:number){
+  const fadeIn=Math.min(Math.max(0,fadeInSeconds),seconds/3);
+  const fadeOut=Math.min(Math.max(.02,fadeOutSeconds),seconds/3);
+  gain.setValueAtTime(fadeIn?0:1,0);
+  if(fadeIn)gain.linearRampToValueAtTime(1,fadeIn);
+  gain.setValueAtTime(1,seconds-fadeOut);
+  gain.linearRampToValueAtTime(0,seconds);
+}
+// Local-only extension. Use the same crossfade loop as the final mixer.
+export async function renderMusicBed(buffer:AudioBuffer,seconds:300|600){
+  if(![300,600].includes(seconds))throw new Error("Izaberi 5 ili 10 minuta.");
+  if(!Number.isFinite(buffer.duration)||buffer.duration<=0)throw new Error("Muzička podloga nije dostupna.");
+  const rate=44100;
+  const ctx=new OfflineAudioContext(2,Math.ceil(seconds*rate),rate);
+  const source=ctx.createBufferSource(),gain=ctx.createGain();
+  configureMusic(source,buffer,seconds);
+  source.connect(gain);gain.connect(ctx.destination);
+  fadeMusic(gain.gain,seconds,1,2);
+  source.start(0);source.stop(seconds);
+  const rendered=await ctx.startRendering();
+  return {blob:audioBufferToWav(rendered),seconds:rendered.duration,rate};
+}
 export function getMixDuration(parts:AudioPart[],settings:MixSettings){
   const voice=parts.reduce((total,p)=>total+(p.type==="silence"?p.seconds:p.buffer.duration/settings.speed),0);
   const tail=Math.max(settings.outro,(settings.reverb>0&&settings.echo>-100)?settings.decay+1:1);
@@ -69,10 +101,9 @@ export async function renderMix(parts:AudioPart[],music:AudioBuffer|null,setting
   }
   if(music){
     const bed=ctx.createBufferSource(),gain=ctx.createGain(),volume=ctx.createGain(),duck=ctx.createGain();
-    bed.buffer=music.duration < duration?loopMusic(music):music;bed.loop=true;bed.connect(gain);gain.connect(duck);duck.connect(volume);volume.connect(comp);volume.gain.value=settings.musicLevel/100;
-    const fadeIn=Math.min(settings.fadeIn,duration/3),fadeOut=Math.min(settings.fadeOut,duration/3);
-    gain.gain.setValueAtTime(fadeIn?0:1,0);if(fadeIn)gain.gain.linearRampToValueAtTime(1,fadeIn);
-    gain.gain.setValueAtTime(1,duration-Math.max(.02,fadeOut));gain.gain.linearRampToValueAtTime(0,duration);
+    const playback=getMusicPlaybackPlan(music.duration,duration,settings.musicBedSeconds,settings.musicRepeat);
+    configureMusic(bed,music,playback.seconds);bed.connect(gain);gain.connect(duck);duck.connect(volume);volume.connect(comp);volume.gain.value=settings.musicLevel/100;
+    fadeMusic(gain.gain,playback.seconds,settings.fadeIn,settings.fadeOut);
     duck.gain.value=1;
     if(settings.duck){
       // Keep automation sorted and merge adjacent speech windows to avoid rapid pumping.
@@ -80,7 +111,7 @@ export async function renderMix(parts:AudioPart[],music:AudioBuffer|null,setting
       for(const w of windows){const last=merged[merged.length-1];if(last&&w.start-last.end<.6)last.end=w.end;else merged.push({...w});}
       for(const w of merged){duck.gain.setTargetAtTime(.38,Math.max(0,w.start-.15),.08);duck.gain.setTargetAtTime(1,w.end,.45);}
     }
-    bed.start(0);bed.stop(duration);
+    bed.start(0);bed.stop(playback.seconds);
   }
   const rendered=await ctx.startRendering();
   return {blob:audioBufferToWav(rendered),seconds:rendered.duration,rate};

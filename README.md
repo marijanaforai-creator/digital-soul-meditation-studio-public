@@ -96,3 +96,7 @@ In Meditation Studio, choose sentence segmentation before generating if fine-gra
 ### Unified private Voice Lab
 
 Both private routes expose the complete meditation editor. Voice Lab additionally preserves the quick MP3 mode; switching its two modes keeps work in memory. Enter or paste narration into the single main text field (or insert the sample). AI script writing is optional and requires a separate OpenAI API key. The visible status explains any missing configuration or access code. Generate a dry WAV narration first, optionally correct individual segments, then produce the full music/effects mix using cached audio. No secret is exposed or public generation enabled. A reload discards the current in-memory project.
+
+### Credit-saving music extension
+
+The paid music generation duration stays at 30/60/120 seconds per request. The complete private studio can locally loop or trim that source to exactly 5 or 10 minutes, preview and export the extended WAV, and independently repeat the source to the end of any meditation (including 30 minutes). With repeat-to-end disabled, the chosen local duration or original source length sets the music stopping point; the fade-out is applied at that point. There are no new music-provider requests when extending, repeating or mixing. The original file remains available. Changing the source or extension duration clears the previous extended preview.

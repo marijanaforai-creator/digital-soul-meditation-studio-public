@@ -3,7 +3,7 @@
 import {useEffect,useRef,useState} from "react";
 import {AudioLines,Check,Download,FileAudio,Music2,Pause,RotateCcw,SlidersHorizontal,Sparkles,Upload,AudioWaveform,Mic2} from "lucide-react";
 import {DURATIONS,STYLES,MAX_SCRIPT,splitScript,suggestPauses,estimateSeconds,formatTime} from "@/lib/meditation/script";
-import {AudioPart,DEFAULT_MIX,MixSettings,decodeAudio,renderMix,renderNarration,audioBufferToWav} from "@/lib/meditation/audio";
+import {AudioPart,DEFAULT_MIX,MixSettings,decodeAudio,renderMix,renderNarration,renderMusicBed,audioBufferToWav} from "@/lib/meditation/audio";
 import {voiceBlockReason} from "@/lib/meditation/readiness";
 import {VoiceControls,usePronunciationDictionary} from "@/components/voice-controls";
 import {DEFAULT_VOICE,applyPronunciation,voiceCacheKey,type VoiceOptions} from "@/lib/voice/pronunciation";
@@ -22,6 +22,8 @@ export default function MeditationEditor({ready}:{ready:Ready}){
   const [topic,setTopic]=useState(""),[style,setStyle]=useState<string>(STYLES[0]),[suggestion,setSuggestion]=useState(""),[script,setScript]=useState(""),[pause,setPause]=useState(4);
   const [settings,setSettings]=useState<MixSettings>(DEFAULT_MIX),[code,setCode]=useState(""),[busy,setBusy]=useState(""),[status,setStatus]=useState(""),[error,setError]=useState("");
   const [musicPrompt,setMusicPrompt]=useState(musicSample),[musicDuration,setMusicDuration]=useState(60),[music,setMusic]=useState<Track|null>(null),[imported,setImported]=useState<Track|null>(null);
+  const [extendedMusic,setExtendedMusic]=useState<{url:string;seconds:number}|null>(null);
+  useEffect(()=>()=>{if(extendedMusic)URL.revokeObjectURL(extendedMusic.url);},[extendedMusic]);
   const [result,setResult]=useState<{url:string;seconds:number;rate:number}|null>(null),[revision,setRevision]=useState(0),[resultRevision,setResultRevision]=useState(-1);
   const [voiceProgress,setVoiceProgress]=useState(0);
   const [narration,setNarration]=useState<{url:string;seconds:number;revision:number}|null>(null);
@@ -64,11 +66,20 @@ export default function MeditationEditor({ready}:{ready:Ready}){
   }
   async function upload(file:File|undefined,kind:"music"|"voice"){
     if(!file||!begin("Učitavanje zvuka"))return;
-    try{if(file.size>80*1024*1024)throw new Error("Izaberi audio fajl do 80 MB.");const buffer=await decodeAudio(await file.arrayBuffer());if(buffer.duration>2100)throw new Error("Audio fajl je duži od 35 minuta.");if(cancel.current)return;const track={url:URL.createObjectURL(file),name:file.name,buffer};if(kind==="music")setMusic(track);else setImported(track);dirty();setStatus("Audio je učitan. Možeš da ga preslušaš i miksuješ.");}catch(e){report(e);}finally{end();}
+    try{if(file.size>80*1024*1024)throw new Error("Izaberi audio fajl do 80 MB.");const buffer=await decodeAudio(await file.arrayBuffer());if(buffer.duration>2100)throw new Error("Audio fajl je duži od 35 minuta.");if(cancel.current)return;const track={url:URL.createObjectURL(file),name:file.name,buffer};if(kind==="music"){setMusic(track);setExtendedMusic(null);}else setImported(track);dirty();setStatus("Audio je učitan. Možeš da ga preslušaš i miksuješ.");}catch(e){report(e);}finally{end();}
   }
   async function generateMusic(){
     if(!ready.music||!canPay||!musicPrompt.trim()||!begin("Generisanje muzike"))return;
-    try{const r=await api("/api/meditation",{action:"music",prompt:musicPrompt,seconds:musicDuration});const blob=await r.blob();const buffer=await decodeAudio(await blob.arrayBuffer());if(cancel.current)return;setMusic({url:URL.createObjectURL(blob),name:"digital-soul-ai-podloga.mp3",buffer});dirty();setStatus("AI podloga je spremna za preslušavanje i miks.");}catch(e){report(e);}finally{end();}
+    try{const r=await api("/api/meditation",{action:"music",prompt:musicPrompt,seconds:musicDuration});const blob=await r.blob();const buffer=await decodeAudio(await blob.arrayBuffer());if(cancel.current)return;setMusic({url:URL.createObjectURL(blob),name:"digital-soul-ai-podloga.mp3",buffer});setExtendedMusic(null);dirty();setStatus("AI podloga je spremna za preslušavanje i miks.");}catch(e){report(e);}finally{end();}
+  }
+  async function extendMusic(){
+    if(!music||settings.musicBedSeconds===0||!begin("Lokalno produžavanje muzike"))return;
+    try{
+      const output=await renderMusicBed(music.buffer,settings.musicBedSeconds);
+      if(cancel.current)return;
+      setExtendedMusic({url:URL.createObjectURL(output.blob),seconds:output.seconds});
+      setStatus("Produžena podloga je spremna za preslušavanje i WAV preuzimanje. Nije poslat novi AI zahtev.");
+    }catch(e){report(e);}finally{end();}
   }
   function insertPause(){
     const field=finalRef.current;if(!field)return;const tag=`\n[PAUZA: ${pause}s]\n`;const start=field.selectionStart,end=field.selectionEnd;
@@ -236,14 +247,23 @@ export default function MeditationEditor({ready}:{ready:Ready}){
         <section className={s.card}>
           <div className={s.cardHead}><span className={s.icon}><Music2 size={21}/></span><div><h2>Muzička podloga</h2><p>Instrumentalna AI muzika ili tvoj postojeći audio.</p></div></div>
           <label>Opis AI muzike<textarea rows={3} value={musicPrompt} maxLength={1200} disabled={disabled} onChange={e=>setMusicPrompt(e.target.value)}/></label>
-          <div className={s.row}><select aria-label="Dužina AI podloge" value={musicDuration} disabled={disabled} onChange={e=>setMusicDuration(Number(e.target.value))}><option value={30}>30 sekundi</option><option value={60}>1 minut</option><option value={120}>2 minuta</option></select><button className={s.primary} disabled={disabled||!ready.music||!canPay||!musicPrompt.trim()} onClick={generateMusic}><Sparkles size={16}/> Generiši AI muziku</button></div>{musicBlock&&<p className={s.blockReason}>{musicBlock}</p>}<p className={s.small}>Podloga se ponavlja do kraja meditacije. U ovoj testnoj verziji AI podloga je ograničena na 2 minuta po zahtevu.</p>
+          <label>Trajanje AI originala<select aria-label="Dužina AI originala" value={musicDuration} disabled={disabled} onChange={e=>setMusicDuration(Number(e.target.value))}><option value={30}>30 sekundi</option><option value={60}>1 minut</option><option value={120}>2 minuta</option></select></label><div className={s.row}><button className={s.primary} disabled={disabled||!ready.music||!canPay||!musicPrompt.trim()} onClick={generateMusic}><Sparkles size={16}/> Generiši AI muziku</button></div>{musicBlock&&<p className={s.blockReason}>{musicBlock}</p>}<p className={s.small}>AI generiše original od 30, 60 ili 120 sekundi. Ispod ga lokalno produži na 5 ili 10 minuta bez dodatnih AI kredita.</p>
           <label className={s.upload}><Upload size={17}/> Učitaj sopstvenu muziku<input type="file" accept="audio/*" disabled={disabled} onChange={e=>{void upload(e.target.files?.[0],"music");e.target.value="";}}/></label>
-          {music&&<div className={s.track}><span>{music.name} · {formatTime(music.buffer.duration)}</span><audio src={music.url} controls preload="metadata"/><div className={s.row}><a href={music.url} download={music.name}><Download size={15}/> Preuzmi podlogu</a><button disabled={disabled} onClick={()=>{setMusic(null);dirty();}}>Ukloni</button></div></div>}
+          {music&&<div className={s.track}><span>{music.name} · {formatTime(music.buffer.duration)}</span><audio src={music.url} controls preload="metadata"/><div className={s.row}><a href={music.url} download={music.name}><Download size={15}/> Preuzmi podlogu</a><button disabled={disabled} onClick={()=>{setMusic(null);setExtendedMusic(null);dirty();}}>Ukloni</button></div></div>}
+          <div className={s.inset}>
+            <h3><Music2 size={17}/> Trajanje i ponavljanje</h3>
+            <label>Trajanje podloge<select value={settings.musicBedSeconds} disabled={disabled} onChange={e=>{mix("musicBedSeconds",Number(e.target.value) as 0|300|600);setExtendedMusic(null);}}><option value={0}>Originalno trajanje</option><option value={300}>5 minuta · lokalno</option><option value={600}>10 minuta · lokalno</option></select></label>
+            <label className={s.check}><input type="checkbox" checked={settings.musicRepeat} disabled={disabled} onChange={e=>mix("musicRepeat",e.target.checked)}/> Ponavljaj podlogu do kraja meditacije</label>
+            <p className={s.small}>{settings.musicRepeat?"Podloga se ponavlja blagim prelazima do stvarnog kraja meditacije, bez novog AI zahteva. Izabrano trajanje važi za poseban WAV izvoz.":settings.musicBedSeconds?"Podloga traje do "+settings.musicBedSeconds/60+" minuta ili do kraja kraćeg miksa. Ostatak meditacije ostaje bez muzike.":"Originalna muzika svira samo jednom i završava se postepeno."}</p>
+            <button disabled={disabled||!music||settings.musicBedSeconds===0} onClick={extendMusic}><AudioWaveform size={16}/> Napravi podlogu bez AI kredita</button>
+            {!music&&<p className={s.small}>Najpre generiši ili učitaj izvornu muziku.</p>}
+            {extendedMusic&&<div className={s.track}><p><Check size={15}/> Lokalna podloga · {formatTime(extendedMusic.seconds)}</p><audio key={extendedMusic.url} src={extendedMusic.url} controls preload="metadata"/><div className={s.row}><a href={extendedMusic.url} download={`digital-soul-podloga-${Math.round(extendedMusic.seconds/60)}min.wav`}><Download size={15}/> Preuzmi produženu podlogu</a><button disabled={disabled} onClick={()=>setExtendedMusic(null)}>Ukloni produženi snimak</button></div></div>}
+          </div>
           <div className={s.controls}><Range label="Jačina muzike" value={settings.musicLevel} min={0} max={60} suffix="%" onChange={v=>mix("musicLevel",v)} disabled={disabled}/><Range label="Postepeni ulaz" value={settings.fadeIn} min={0} max={20} suffix=" s" onChange={v=>mix("fadeIn",v)} disabled={disabled}/><Range label="Postepeni završetak" value={settings.fadeOut} min={0} max={30} suffix=" s" onChange={v=>mix("fadeOut",v)} disabled={disabled}/><label className={s.check}><input type="checkbox" checked={settings.duck} disabled={disabled} onChange={e=>mix("duck",e.target.checked)}/> Automatski stišaj muziku tokom govora</label></div>
         </section>
         <section className={s.card}>
           <div className={s.cardHead}><span className={s.icon}><SlidersHorizontal size={21}/></span><div><h2>Profesionalna obrada</h2><p>Podesi odnos glasa, prostora, muzike i tišine.</p></div></div>
-          <button className={s.preset} disabled={disabled} onClick={()=>{setSettings(old=>({...DEFAULT_MIX,duration:old.duration,speed:.95,echo:0,reverb:12,musicLevel:10,fadeIn:5,fadeOut:9}));dirty();}}><RotateCcw size={15}/> Primeni miran produkcijski preset</button>
+          <button className={s.preset} disabled={disabled} onClick={()=>{setSettings(old=>({...DEFAULT_MIX,duration:old.duration,musicBedSeconds:old.musicBedSeconds,musicRepeat:old.musicRepeat,speed:.95,echo:0,reverb:12,musicLevel:10,fadeIn:5,fadeOut:9}));dirty();}}><RotateCcw size={15}/> Primeni miran produkcijski preset</button>
           <Range label="Brzina glasa" value={settings.speed} min={.8} max={1.15} step={.05} suffix="×" onChange={v=>mix("speed",v)} disabled={disabled}/><p className={s.small}>Brzina obrade utiče i na visinu tona.</p>
           <Range label="Jačina glasa" value={settings.voiceLevel} min={40} max={120} suffix="%" onChange={v=>mix("voiceLevel",v)} disabled={disabled}/>
           <Range label="Reverb · prostorni efekat" value={settings.reverb} min={0} max={40} suffix="%" onChange={v=>mix("reverb",v)} disabled={disabled}/>

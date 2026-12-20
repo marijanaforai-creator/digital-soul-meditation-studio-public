@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {splitScript,suggestPauses,estimateSeconds} from "../src/lib/meditation/script.ts";
-import {audioBufferToWav,getMixDuration,getNarrationDuration,DEFAULT_MIX} from "../src/lib/meditation/audio.ts";
+import {audioBufferToWav,getMixDuration,getNarrationDuration,getMusicPlaybackPlan,DEFAULT_MIX} from "../src/lib/meditation/audio.ts";
 
 test("pauses remain as silence, including intro and outro",()=>{
   assert.deepEqual(splitScript("[PAUZA: 2s] Zdravo. [PAUZA: 4s] Opuštanje. [PAUZA: 5s]"),[{type:"silence",seconds:2},{type:"speech",text:"Zdravo."},{type:"silence",seconds:4},{type:"speech",text:"Opuštanje."},{type:"silence",seconds:5}]);
@@ -52,4 +52,18 @@ test("cached audio and imported narration do not require a provider key",()=>{
   assert.equal(voiceBlockReason({...voiceReady,missingCount:0,voiceReady:false,hasCode:false}),"");
   assert.equal(voiceBlockReason({...voiceReady,imported:true,speechCount:0,voiceReady:false,hasCode:false}),"");
   assert.match(voiceBlockReason({...voiceReady,voiceReady:false}),/AI glas nije podešen/);
+});
+
+test("30 minute mix repeats the original without new AI generation",()=>{
+  assert.deepEqual(getMusicPlaybackPlan(60,1800,300,true),{seconds:1800,loop:true});
+  assert.deepEqual(getMusicPlaybackPlan(120,1800,600,true),{seconds:1800,loop:true});
+});
+test("turning off full-meditation repetition respects chosen local duration",()=>{
+  assert.deepEqual(getMusicPlaybackPlan(60,1800,300,false),{seconds:300,loop:true});
+  assert.deepEqual(getMusicPlaybackPlan(30,1800,600,false),{seconds:600,loop:true});
+  assert.deepEqual(getMusicPlaybackPlan(60,1800,0,false),{seconds:60,loop:false});
+});
+test("music never extends past the final meditation",()=>{
+  assert.deepEqual(getMusicPlaybackPlan(120,45,600,true),{seconds:45,loop:false});
+  assert.deepEqual(getMusicPlaybackPlan(120,45,300,false),{seconds:45,loop:false});
 });
