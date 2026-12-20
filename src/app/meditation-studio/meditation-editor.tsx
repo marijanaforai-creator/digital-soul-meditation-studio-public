@@ -1,15 +1,16 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {AudioLines,Check,Download,FileAudio,Music2,Pause,RotateCcw,SlidersHorizontal,Sparkles,Upload,AudioWaveform,Mic2,FolderOpen,Save,LibraryBig,Plus,Trash2} from "lucide-react";
+import {AudioLines,Check,Download,FileAudio,Music2,Pause,SlidersHorizontal,Sparkles,Upload,AudioWaveform,Mic2,FolderOpen,Save,LibraryBig,Plus,Trash2} from "lucide-react";
 import {DURATIONS,STYLES,MAX_SCRIPT,splitScript,suggestPauses,estimateSeconds,formatTime,editPause} from "@/lib/meditation/script";
-import {AudioPart,DEFAULT_MIX,MixSettings,decodeAudio,renderMix,renderNarration,renderMusicBed,audioBufferToWav,planMixTimeline,type TimelinePart} from "@/lib/meditation/audio";
+import {AudioPart,DEFAULT_MIX,MixSettings,decodeAudio,renderMix,renderNarration,renderMusicBed,audioBufferToWav,planMixTimeline,applyProductionPreset,type TimelinePart,type ProductionPreset} from "@/lib/meditation/audio";
 import {voiceBlockReason} from "@/lib/meditation/readiness";
 import {VoiceControls,usePronunciationDictionary} from "@/components/voice-controls";
 import {DEFAULT_VOICE,applyPronunciation,voiceCacheKey,type VoiceOptions} from "@/lib/voice/pronunciation";
 import {saveProject,getProject,listProjects,saveAsset,getAsset,listAssets,deleteRecord,storageError,type ProjectSnapshot,type SavedTrack,type AssetKind,type AssetInfo,type ProjectInfo} from "@/lib/meditation/storage";
 import s from "./studio.module.css";
 import Timeline from "./timeline";
+import ProductionPresets from "./production-presets";
 
 type Ready={script:boolean;voice:boolean;music:boolean};
 type Track={url:string;name:string;buffer:AudioBuffer;blob:Blob};
@@ -62,6 +63,13 @@ export default function MeditationEditor({ready,owner}:{ready:Ready;owner:string
   const dirty=()=>setRevision(v=>v+1);
   function updateScript(value:string){setScript(value);dirty();setVoiceProgress(0);}
   function mix<K extends keyof MixSettings>(key:K,value:MixSettings[K]){setSettings(old=>({...old,[key]:value}));dirty();}
+  function applyPreset(preset:ProductionPreset,includeTiming:boolean,name:string){
+    const next=applyProductionPreset(settings,preset,includeTiming);
+    if(next.settings.musicBedSeconds!==settings.musicBedSeconds)setExtendedMusic(null);
+    if(JSON.stringify(next.settings)!==JSON.stringify(settings)){setSettings(next.settings);dirty();}
+    setPause(next.defaultPause);setError("");
+    setStatus("Primenjen šablon: "+name+". Postojeći tekst i zvuk su zadržani; nije poslat AI zahtev.");
+  }
   function begin(name:string){if(locked.current)return false;locked.current=true;cancel.current=false;controller.current=new AbortController();setBusy(name);setError("");setStatus("");return true;}
   function end(){locked.current=false;controller.current=null;setBusy("");}
   async function api(path:string,body:object){
@@ -333,6 +341,7 @@ export default function MeditationEditor({ready,owner}:{ready:Ready;owner:string
     </section>
     <p className={s.small}>AI zahtevi troše kredite na odgovarajućem servisu. Učitavanje sopstvenog zvuka, obrada efekata i WAV izvoz rade lokalno bez API ključa. Projekat možeš sačuvati lokalno u odeljku Moji projekti.</p>
     <div className={s.activity} aria-live="polite">{busy&&<span>{busy}…</span>}{!busy&&error&&<span role="alert" className={s.activityError}>{error}</span>}{!busy&&!error&&status&&<span>{status}</span>}{busy&&!busy.startsWith("Lokalno čuvanje")&&<button onClick={stop}>Zaustavi</button>}</div>
+    <ProductionPresets owner={owner} settings={settings} pause={pause} disabled={disabled} apply={applyPreset}/>
     <div className={s.grid}>
       <section className={s.card}>
         <div className={s.cardHead}><span className={s.icon}><Sparkles size={21}/></span><div><h2>Tekst i naracija</h2><p>Napiši ili generiši meditaciju i odobri finalnu skriptu.</p></div></div>
@@ -400,9 +409,9 @@ export default function MeditationEditor({ready,owner}:{ready:Ready;owner:string
           </div>
           <div className={s.controls}><Range label="Jačina muzike" value={settings.musicLevel} min={0} max={60} suffix="%" onChange={v=>mix("musicLevel",v)} disabled={disabled}/><Range label="Postepeni ulaz" value={settings.fadeIn} min={0} max={20} suffix=" s" onChange={v=>mix("fadeIn",v)} disabled={disabled}/><Range label="Postepeni završetak" value={settings.fadeOut} min={0} max={30} suffix=" s" onChange={v=>mix("fadeOut",v)} disabled={disabled}/><label className={s.check}><input type="checkbox" checked={settings.duck} disabled={disabled} onChange={e=>mix("duck",e.target.checked)}/> Automatski stišaj muziku tokom govora</label></div>
         </section>
-        <section className={s.card}>
+        <section className={s.card} id="production-controls">
           <div className={s.cardHead}><span className={s.icon}><SlidersHorizontal size={21}/></span><div><h2>Profesionalna obrada</h2><p>Podesi odnos glasa, prostora, muzike i tišine.</p></div></div>
-          <button className={s.preset} disabled={disabled} onClick={()=>{setSettings(old=>({...DEFAULT_MIX,duration:old.duration,musicBedSeconds:old.musicBedSeconds,musicRepeat:old.musicRepeat,musicStart:old.musicStart,musicEnd:old.musicEnd,speed:.95,echo:0,reverb:12,musicLevel:10,fadeIn:5,fadeOut:9}));dirty();}}><RotateCcw size={15}/> Primeni miran produkcijski preset</button>
+          <div className={s.row}><a href="#production-presets"><SlidersHorizontal size={15}/> Izaberi produkcijski šablon</a></div>
           <Range label="Brzina glasa" value={settings.speed} min={.8} max={1.15} step={.05} suffix="×" onChange={v=>mix("speed",v)} disabled={disabled}/><p className={s.small}>Brzina obrade utiče i na visinu tona.</p>
           <Range label="Jačina glasa" value={settings.voiceLevel} min={40} max={120} suffix="%" onChange={v=>mix("voiceLevel",v)} disabled={disabled}/>
           <Range label="Reverb · prostorni efekat" value={settings.reverb} min={0} max={40} suffix="%" onChange={v=>mix("reverb",v)} disabled={disabled}/>

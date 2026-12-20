@@ -1,4 +1,4 @@
-import type {MixSettings} from "./audio";
+import type {MixSettings,ProductionPreset} from "./audio";
 import type {VoiceOptions} from "../voice/pronunciation";
 
 export type SavedTrack={name:string;blob:Blob;seconds:number};
@@ -16,6 +16,7 @@ export type AssetKind="music"|"voice"|"mix";
 export type SavedAsset=SavedTrack&{id:string;kind:AssetKind;createdAt:number};
 export type ProjectInfo=Omit<SavedProject,"snapshot">&{seconds:number;bytes:number};
 export type AssetInfo=Omit<SavedAsset,"blob">&{bytes:number};
+export type SavedPreset=ProductionPreset&{id:string;name:string;createdAt:number};
 
 export function projectBytes(snapshot:ProjectSnapshot){
   return [snapshot.music,snapshot.imported,snapshot.extended,snapshot.narration,snapshot.result].reduce((n,t)=>n+(t?.blob.size??0),0)+snapshot.speech.reduce((n,t)=>n+t.blob.size,0);
@@ -32,20 +33,22 @@ export function studioStorageName(owner:string){
   if(!owner||owner.length>100)throw new Error("Privatni nalog nije dostupan.");
   return "digital-soul-studio-v1-"+owner;
 }
-function open(owner:string):Promise<IDBDatabase>{
+type Store="projects"|"assets"|"presets";
+function open(owner:string,store:Store):Promise<IDBDatabase>{
   return new Promise((resolve,reject)=>{
-    const req=indexedDB.open(studioStorageName(owner),1);
+    // A separate small database avoids any schema change to existing projects/audio.
+    const presets=store==="presets";
+    const req=indexedDB.open(studioStorageName(owner)+(presets?"-presets":""),1);
     req.onupgradeneeded=()=>{
-      for(const name of ["projects","assets"])if(!req.result.objectStoreNames.contains(name))req.result.createObjectStore(name,{keyPath:"id"});
+      for(const name of (presets?["presets"]:["projects","assets"]))if(!req.result.objectStoreNames.contains(name))req.result.createObjectStore(name,{keyPath:"id"});
     };
     req.onerror=()=>reject(req.error);
     req.onblocked=()=>reject(new Error("Zatvori druge kartice studija i pokušaj ponovo."));
     req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>db.close();resolve(db);};
   });
 }
-type Store="projects"|"assets";
 async function operation<T>(owner:string,store:Store,mode:IDBTransactionMode,run:(object:IDBObjectStore,finish:(value:T)=>void,fail:(error:Error)=>void)=>void):Promise<T>{
-  const db=await open(owner);
+  const db=await open(owner,store);
   try{return await new Promise<T>((resolve,reject)=>{
     const tx=db.transaction(store,mode);let value:T;let failure:Error|undefined;
     tx.oncomplete=()=>resolve(value);
@@ -79,6 +82,10 @@ export function saveProject(owner:string,project:SavedProject,expected:string|nu
 }
 export function saveAsset(owner:string,asset:SavedAsset){
   return operation<void>(owner,"assets","readwrite",(s,done)=>{const req=s.add(asset);req.onsuccess=()=>done(undefined);});
+}
+export const listPresets=(owner:string)=>list<SavedPreset,SavedPreset>(owner,"presets",preset=>preset).then(items=>items.sort((a,b)=>b.createdAt-a.createdAt));
+export function savePreset(owner:string,preset:SavedPreset){
+  return operation<void>(owner,"presets","readwrite",(s,done)=>{const req=s.add(preset);req.onsuccess=()=>done(undefined);});
 }
 export function deleteRecord(owner:string,store:Store,id:string){
   return operation<void>(owner,store,"readwrite",(s,done)=>{const req=s.delete(id);req.onsuccess=()=>done(undefined);});

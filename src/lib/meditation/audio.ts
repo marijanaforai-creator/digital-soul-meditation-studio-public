@@ -157,3 +157,41 @@ export async function renderNarration(parts:AudioPart[]){
   const rendered=await ctx.startRendering();
   return {blob:audioBufferToWav(rendered),seconds:rendered.duration,rate};
 }
+
+// Production presets are configuration only. Never capture scripts, audio, credentials,
+// personal voice options or pronunciation rules when making a reusable preset.
+export type ProductionPreset={settings:MixSettings;defaultPause:number};
+export type BuiltInPreset=ProductionPreset&{id:string;name:string;description:string};
+const durations=[1,3,5,10,20,30];
+const pauseChoices=[1,2,3,4,5,10,15,30,60];
+export function captureProductionPreset(raw:unknown,defaultPause:unknown):ProductionPreset{
+  const r=raw&&typeof raw==="object"?raw as Record<string,unknown>:{};
+  const number=(key:keyof MixSettings,min:number,max:number)=>typeof r[key]==="number"&&Number.isFinite(r[key])?Math.min(max,Math.max(min,r[key] as number)):DEFAULT_MIX[key] as number;
+  const choice=(key:keyof MixSettings,choices:readonly number[])=>typeof r[key]==="number"&&choices.includes(r[key] as number)?r[key] as number:DEFAULT_MIX[key] as number;
+  const bool=(key:"musicRepeat"|"duck")=>typeof r[key]==="boolean"?r[key] as boolean:DEFAULT_MIX[key];
+  return {settings:{
+    duration:choice("duration",durations),speed:number("speed",.8,1.15),
+    reverb:number("reverb",0,40),echo:number("echo",-100,35),decay:number("decay",.5,4),
+    voiceLevel:number("voiceLevel",40,120),musicLevel:number("musicLevel",0,60),
+    musicBedSeconds:choice("musicBedSeconds",[0,300,600]) as 0|300|600,musicRepeat:bool("musicRepeat"),
+    musicStart:number("musicStart",0,2100),musicEnd:number("musicEnd",0,2100),
+    fadeIn:number("fadeIn",0,20),fadeOut:number("fadeOut",0,30),duck:bool("duck"),
+    intro:number("intro",0,30),outro:number("outro",0,60)
+  },defaultPause:typeof defaultPause==="number"&&pauseChoices.includes(defaultPause)?defaultPause:4};
+}
+export function applyProductionPreset(current:MixSettings,preset:ProductionPreset,includeTiming:boolean):ProductionPreset{
+  const safe=captureProductionPreset(preset.settings,preset.defaultPause);
+  if(includeTiming)return safe;
+  return {...safe,settings:{...safe.settings,duration:current.duration,musicBedSeconds:current.musicBedSeconds,musicRepeat:current.musicRepeat,musicStart:current.musicStart??0,musicEnd:current.musicEnd??0}};
+}
+const production=(id:string,name:string,description:string,settings:Partial<MixSettings>,pause:number):BuiltInPreset=>({id,name,description,...captureProductionPreset({...DEFAULT_MIX,...settings},pause)});
+export const PRODUCTION_PRESETS:readonly BuiltInPreset[]=[
+  production("calm","Mirna meditacija","Ujednačen, blizak glas i diskretna ambijentalna podloga.",{duration:10,speed:.95,reverb:12,echo:0,decay:2,voiceLevel:100,musicLevel:10,fadeIn:5,fadeOut:9,intro:4,outro:10},4),
+  production("sleep","Priprema za san","Sporija naracija, tiša muzika i dug, postepen završetak.",{duration:20,speed:.85,reverb:8,echo:0,decay:2.5,voiceLevel:92,musicLevel:8,fadeIn:12,fadeOut:25,intro:15,outro:45},10),
+  production("affirmations","Afirmacije","Jasno izgovorene rečenice i nenametljiva pratnja.",{duration:5,speed:1,reverb:5,echo:0,decay:1,voiceLevel:105,musicLevel:10,fadeIn:3,fadeOut:6,intro:3,outro:8},4),
+  production("relax","Duboko opuštanje","Malo sporiji glas, mekan prostor i više vremena između uputstava.",{duration:10,speed:.9,reverb:15,echo:0,decay:3,voiceLevel:98,musicLevel:12,fadeIn:8,fadeOut:15,intro:8,outro:25},10),
+  production("visualize","Vođena vizualizacija","Prostraniji zvuk, lagana podloga i pauze za zamišljanje.",{duration:10,speed:.95,reverb:20,echo:5,decay:3,voiceLevel:100,musicLevel:14,fadeIn:8,fadeOut:12,intro:10,outro:20},10),
+  production("reflect","Samorefleksija","Prirodan, neposredan glas i duže pauze za lično razmišljanje.",{duration:10,speed:.95,reverb:3,echo:0,decay:1,voiceLevel:105,musicLevel:6,fadeIn:5,fadeOut:8,intro:3,outro:15},15),
+  production("morning","Jutarnji fokus","Razgovetan glas, življi tempo i lagan uvod.",{duration:5,speed:1.05,reverb:5,echo:0,decay:1,voiceLevel:105,musicLevel:12,fadeIn:3,fadeOut:5,intro:3,outro:5},3),
+  production("breathing","Disanje i prisutnost","Diskretna muzika, prirodan glas i prostor između rečenica.",{duration:5,speed:.95,reverb:6,echo:0,decay:1.5,voiceLevel:100,musicLevel:8,fadeIn:5,fadeOut:10,intro:5,outro:15},5)
+];

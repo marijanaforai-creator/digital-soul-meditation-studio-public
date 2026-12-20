@@ -88,3 +88,23 @@ test("project round trip preserves blobs, protects recent edits and isolates own
     assert.equal((await listAssets("a")).length,0);
   }finally{delete globalThis.indexedDB;}
 });
+
+import {listPresets,savePreset} from "../src/lib/meditation/storage.ts";
+test("personal presets use a separate owner-scoped database and never delete saved projects or audio",async()=>{
+  globalThis.indexedDB=testIndexedDB();
+  try{
+    const blob=new Blob(["track"],{type:"audio/wav"}),track={name:"track.wav",blob,seconds:2};
+    const snapshot={settings:DEFAULT_MIX,music:track,imported:null,extended:null,narration:null,result:null,speech:[]};
+    await saveProject("a",{id:"p",name:"Sačuvana meditacija",version:"v1",updatedAt:1,snapshot},null);
+    await saveAsset("a",{...track,id:"a",kind:"music",createdAt:1});
+    const preset={id:"p",name:"Moj šablon",createdAt:2,settings:{...DEFAULT_MIX,musicLevel:8},defaultPause:15};
+    assert.equal((await listPresets("a")).length,0);
+    await savePreset("a",preset);
+    assert.deepEqual(await listPresets("a"),[preset]);
+    assert.equal((await listPresets("b")).length,0);
+    await deleteRecord("a","presets","p");
+    assert.equal((await listPresets("a")).length,0);
+    assert.equal((await getProject("a","p")).name,"Sačuvana meditacija");
+    assert.equal(await (await getAsset("a","a")).blob.text(),"track");
+  }finally{delete globalThis.indexedDB;}
+});
