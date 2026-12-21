@@ -1,6 +1,9 @@
 -- Digital Soul Studio: run after studio-credits.sql, in the same project.
 -- No users, plans or balances are changed by installing this migration.
 begin;
+-- PostgreSQL names a multi-column CHECK from the original migration studio_credit_ledger_check.
+-- Remove both the legacy generated name and the explicit replacement name.
+alter table public.studio_credit_ledger drop constraint if exists studio_credit_ledger_check;
 alter table public.studio_credit_ledger drop constraint if exists studio_credit_ledger_kind_check;
 alter table public.studio_credit_ledger add constraint studio_credit_ledger_kind_check
   check ((kind in ('manual_test','refund') and delta>0)
