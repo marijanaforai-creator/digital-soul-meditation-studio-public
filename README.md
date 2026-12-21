@@ -131,3 +131,18 @@ Both private complete studios can record speech from the device microphone after
 ### Local audio quality controls
 
 Final mixing includes independent three-band voice/music EQ (±12 dB), opt-in peak normalization for the voice (target -6 dBFS before EQ, maximum +6 dB gain), and gentle high-pass / quiet-pause attenuation. Defaults are neutral, old projects retain their previous sound, and personal presets preserve these controls. Raw narration exports remain dry; the separate extended music export is also unchanged. No effects alter source recordings or consume provider credits. Microphone recording also supports direct mono PCM WAV via AudioWorklet up to 10 active minutes or the 80 MB limit; compressed recording still supports 30 minutes. Browser-produced unlaced Opus WebM packet gaps and PCM timing/capture interruptions are checked locally, with a warning rather than a guarantee of sound quality. Unsupported compressed containers are marked unchecked. Missing audio cannot be recovered; no user audio or diagnostics are uploaded.
+
+### Privatna administracija (probna verzija)
+
+Ruta `/admin` i API `/api/studio-admin` dozvoljeni su samo autentifikovanom
+vlasničkom nalogu (`STUDIO_OWNER_USER_ID`), u Vercel preview okruženju grane
+`feature/creator-landing-and-leads`. Potrebni su postojeći Supabase URL i
+serverski `SUPABASE_SECRET_KEY` (postojeći naziv
+`meditation_studio_credits` je podržan u toj probnoj grani). Ne izlagati
+ključ klijentu. Nakon postojeće migracije `supabase/studio-credits.sql`,
+pokrenuti `supabase/studio-admin.sql` u istom Supabase projektu; ona ne
+dodaje niti oduzima kredite prilikom instalacije. Administratorska promena
+traži cilj, razlog i potvrdu, a isti zahtev može se ponoviti bez dvostruke
+korekcije. Proveriti istoriju pre pravljenja novog zahteva nakon prekida
+ili ponovnog učitavanja stranice. Promene planova i kredita su testne; ne
+uključuju naplatu ni pristup AI servisima za obične naloge.

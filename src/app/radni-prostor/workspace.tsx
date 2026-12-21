@@ -6,7 +6,7 @@ import { signOut } from "../auth/actions";
 import {
   AudioLines, BookOpen, Mic2, Music2, Waves, Podcast, AudioWaveform,
   LayoutDashboard, FolderKanban, CreditCard, Settings, Search, Bell,
-  Plus, ArrowUpRight, Sparkles, Headphones, Menu, X
+  Plus, ArrowUpRight, Sparkles, Headphones, Menu, X, ShieldCheck
 } from "lucide-react";
 
 const studios = [
@@ -45,6 +45,7 @@ export default function Workspace({ email, owner, logoutError, membership }: { e
           <a className="nav-item" href="/music-studio"><Music2 size={18}/><span>Music Studio</span></a>
           <a className="nav-item" href="/moj-studio"><Waves size={18}/><span>Moj Meditation Studio</span></a>
           {owner && <a className="nav-item" href="/meditation-studio"><Waves size={18}/><span>Privatni Meditation Studio</span></a>}
+          {owner && <a className="nav-item" href="/admin"><ShieldCheck size={18}/><span>Administracija</span></a>}
           {owner && <a className="nav-item" href="/voice-lab"><Mic2 size={18}/><span>Privatni Voice Lab</span></a>}
         </nav>
         <div className="sidebar-bottom">
