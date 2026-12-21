@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound,redirect } from "next/navigation";
 import { AudioWaveform, ArrowLeft, Clock3, Sparkles } from "lucide-react";
 import LeadForm from "./lead-form";
 import styles from "./page.module.css";
@@ -17,6 +17,7 @@ export function generateStaticParams(){return Object.keys(studios).map(studio=>(
 
 export default async function StudioComingSoon({params}:{params:Promise<{studio:string}>}) {
   const {studio}=await params;
+  if(studio==="music")redirect("/music-studio");
   const item=studios[studio];
   if(!item) notFound();
   return <main className={styles.page}>

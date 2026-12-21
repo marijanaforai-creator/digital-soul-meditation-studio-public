@@ -12,6 +12,7 @@ import {saveProject,getProject,listProjects,saveAsset,getAsset,listAssets,delete
 import s from "./studio.module.css";
 import Timeline from "./timeline";
 import ProductionPresets from "./production-presets";
+import AmbientGenerator from "./ambient-generator";
 import MicrophoneRecorder,{type RecordedTake} from "./microphone-recorder";
 import {audioExtension} from "@/lib/meditation/recorder";
 
@@ -137,6 +138,17 @@ export default function MeditationEditor({ready,owner,customer=false,pilot=null,
   async function upload(file:File|undefined,kind:"music"|"voice"){
     if(!file||!begin("Učitavanje zvuka"))return;
     try{if(file.size>80*1024*1024)throw new Error("Izaberi audio fajl do 80 MB.");const buffer=await decodeAudio(await file.arrayBuffer());if(buffer.duration>2100)throw new Error("Audio fajl je duži od 35 minuta.");if(cancel.current)return;const track={url:URL.createObjectURL(file),name:file.name,buffer,blob:file};if(kind==="music"){setMusic(track);setExtendedMusic(null);}else setImported(track);dirty();setStatus("Audio je učitan. Možeš da ga preslušaš i miksuješ.");}catch(e){report(e);}finally{end();}
+  }
+  async function acceptAmbient(blob:Blob,name:string,seconds:number){
+    if(music&&!window.confirm("Zameni postojeću podlogu novim lokalnim ambijentom?"))throw new Error("Postojeća podloga je zadržana.");
+    if(!begin("Lokalna podloga · priprema miksa"))throw new Error("Sačekaj da se završi trenutna radnja.");
+    try{
+      const buffer=await decodeAudio(await blob.arrayBuffer());
+      if(cancel.current)throw new Error("Priprema je zaustavljena.");
+      if(Math.abs(buffer.duration-seconds)>0.1)throw new Error("Podloga nije u potpunosti učitana.");
+      setMusic({url:URL.createObjectURL(blob),name,buffer,blob});setExtendedMusic(null);
+      setSettings(old=>({...old,musicRepeat:true}));dirty();setStatus("Lokalna podloga je spremna i ponavljaće se do kraja meditacije. Bez AI kredita.");
+    }finally{end();}
   }
   async function generateCustomerMusic(){
     const cost=pilotMusicCost(musicDuration);
@@ -499,6 +511,7 @@ export default function MeditationEditor({ready,owner,customer=false,pilot=null,
           {!customer&&<>
           <label>Opis AI muzike<textarea rows={3} value={musicPrompt} maxLength={1200} disabled={disabled} onChange={e=>setMusicPrompt(e.target.value)}/></label>
           <label>Trajanje AI originala<select aria-label="Dužina AI originala" value={musicDuration} disabled={disabled} onChange={e=>setMusicDuration(Number(e.target.value))}><option value={30}>30 sekundi</option><option value={60}>1 minut</option><option value={120}>2 minuta</option></select></label><div className={s.row}><button className={s.primary} disabled={disabled||!ready.music||!canPay||!musicPrompt.trim()} onClick={generateMusic}><Sparkles size={16}/> Generiši AI muziku</button></div>{musicBlock&&<p className={s.blockReason}>{musicBlock}</p>}<p className={s.small}>AI generiše original od 30, 60 ili 120 sekundi. Ispod ga lokalno produži na 5 ili 10 minuta bez dodatnih AI kredita.</p></>}
+          <details className={s.inset} id="local-ambient"><summary className={s.detailsSummary}><Music2 size={17}/> Digital Soul generator podloga · 0 kredita</summary><AmbientGenerator disabled={disabled} onUse={acceptAmbient}/></details>
           <label className={s.upload}><Upload size={17}/> Učitaj sopstvenu muziku<input type="file" accept="audio/*" disabled={disabled} onChange={e=>{void upload(e.target.files?.[0],"music");e.target.value="";}}/></label>
           {music&&<div className={s.track}><span>{music.name} · {formatTime(music.buffer.duration)}</span><audio src={music.url} controls preload="metadata"/><div className={s.row}><a href={music.url} download={music.name}><Download size={15}/> Preuzmi podlogu</a><button disabled={disabled} onClick={()=>{setMusic(null);setExtendedMusic(null);dirty();}}>Ukloni</button></div></div>}
           <div className={s.inset}>

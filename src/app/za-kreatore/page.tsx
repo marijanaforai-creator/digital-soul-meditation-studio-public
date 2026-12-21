@@ -5,7 +5,7 @@ import styles from "./page.module.css";
 const studios = [
   { slug: "audio-book", title: "Audio Book Studio", description: "Pretvori dokumente i knjige u audio izdanje.", icon: BookOpen },
   { slug: "text-to-voice", title: "Text to Voice", description: "Pretvori tekst u prirodan, izražajan govor.", icon: AudioLines },
-  { slug: "music", title: "Music Studio", description: "Razvij muzičke ideje i zvučne atmosfere.", icon: Music2 },
+  { slug: "music", title: "Music Studio", description: "Kreiraj i kombinuj ambijentalne zvuke bez AI kredita.", icon: Music2 },
   { slug: "meditation", title: "Meditation Studio", description: "Kreiraj vođene meditacije i ambijentalni zvuk.", icon: Waves },
   { slug: "podcast", title: "Podcast Studio", description: "Pripremi epizode, naraciju i više glasova.", icon: Podcast },
   { slug: "voice-lab", title: "Voice Lab", description: "Organizuj glasovne profile, saglasnosti i dozvole.", icon: Mic2 }
@@ -34,8 +34,8 @@ export default function CreatorsPage() {
         <div className={styles.previewCaption}>PREGLED KONCEPTA DIGITAL SOUL STUDIO</div>
       </div>
     </section>
-    <section className={styles.section} id="studios"><div className={styles.sectionIntro}><div className={styles.eyebrow}>JEDAN PROSTOR · VIŠE MOGUĆNOSTI</div><h2>Izaberi svoj kreativni studio</h2><p>Svaki studio ima svoju namenu. Meditation Studio je dostupan za besplatno testiranje lokalnih alata. Ostali studiji su u pripremi.</p></div>
-      <div className={styles.grid}>{studios.map(({slug,title,description,icon:Icon})=><Link href={slug==="meditation"?"/moj-studio":`/u-izgradnji/${slug}`} className={styles.card} key={slug}><span className={styles.cardIcon}><Icon size={21}/></span><span className={styles.status}>{slug==="meditation"?"BESPLATNA BETA":"U IZGRADNJI"}</span><h3>{title}</h3><p>{description}</p><span className={styles.cardFoot}>{slug==="meditation"?"Otvori studio":"Pogledaj detalje"} <ArrowUpRight size={16}/></span></Link>)}</div>
+    <section className={styles.section} id="studios"><div className={styles.sectionIntro}><div className={styles.eyebrow}>JEDAN PROSTOR · VIŠE MOGUĆNOSTI</div><h2>Izaberi svoj kreativni studio</h2><p>Svaki studio ima svoju namenu. Meditation Studio i Music Studio dostupni su za besplatno testiranje lokalnih alata. Ostali studiji su u pripremi.</p></div>
+      <div className={styles.grid}>{studios.map(({slug,title,description,icon:Icon})=><Link href={slug==="meditation"?"/moj-studio":slug==="music"?"/music-studio":`/u-izgradnji/${slug}`} className={styles.card} key={slug}><span className={styles.cardIcon}><Icon size={21}/></span><span className={styles.status}>{slug==="meditation"||slug==="music"?"BESPLATNA BETA":"U IZGRADNJI"}</span><h3>{title}</h3><p>{description}</p><span className={styles.cardFoot}>{slug==="meditation"||slug==="music"?"Otvori studio":"Pogledaj detalje"} <ArrowUpRight size={16}/></span></Link>)}</div>
     </section>
     <section className={styles.planPreview}><div><div className={styles.eyebrow}>PAKETI I ČLANSTVO</div><h2>Pronađi svoj nivo stvaranja</h2><p>Upoznaj planirane FREE, BASIC i PRO pakete. Cene i konačni limiti biće objavljeni nakon testiranja.</p></div><Link href="/paketi" className={styles.secondary}>Pogledaj pakete <ArrowUpRight size={16}/></Link></section>
     <section className={styles.how} id="how"><div><div className={styles.eyebrow}>JASNO I POSTEPENO</div><h2>Platforma raste zajedno sa zajednicom</h2></div><div className={styles.steps}><article><b>01</b><h3>Upoznaj studije</h3><p>Izaberi alat koji odgovara tvojoj ideji i pogledaj šta pripremamo.</p></article><article><b>02</b><h3>Pošalji interesovanje</h3><p>Reci nam šta želiš da kreiraš i ostavi kontakt za obaveštenje.</p></article><article><b>03</b><h3>Prati razvoj</h3><p>Javićemo se kada bude dostupna prilika za testiranje ili rani pristup.</p></article></div></section>
