@@ -8,7 +8,7 @@ function config(){
   return url&&secret?.startsWith("sb_secret_")?{url,secret}:null;
 }
 export function adminAvailable(userId:string|undefined){return isStudioOwner(userId)&&Boolean(config());}
-function trustedClient(actor:string){
+export function trustedClient(actor:string){
   const c=config();
   if(!c||!isStudioOwner(actor))throw new Error("Unavailable");
   return createClient(c.url,c.secret,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:(input,init)=>fetch(input,{...init,cache:"no-store",signal:AbortSignal.timeout(15000)})}});

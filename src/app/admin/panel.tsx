@@ -5,6 +5,7 @@ import {ADMIN_ADJUST_MAX,creditLabels,validateAdminMutation,type AdminSnapshot,t
 import {PLANNED_PACKAGES,proposedPrice} from "@/lib/membership/catalog";
 import s from "../meditation-studio/studio.module.css";
 import a from "./admin.module.css";
+import MembershipTest from "./membership-test";
 
 const fmt=(n:number)=>n.toLocaleString("sr-RS");
 const date=(v:string)=>new Date(v).toLocaleString("sr-RS");
@@ -85,6 +86,7 @@ export default function AdminPanel(){
           </>}
         </section>
         {detail&&<>
+        <MembershipTest key={detail.user.id} userId={detail.user.id}/>
         <section className={s.card}><div className={s.cardHead}><div className={s.icon}><History size={20}/></div><div><h2>Istorija kredita</h2><p>Poslednjih 30 promena</p></div></div><div className={s.savedList}>{detail.ledger.length?detail.ledger.map(e=><div className={s.savedItem} key={e.id}><div><strong>{creditLabels[e.kind]??"Promena"} · {signed(e.delta)}</strong><small>{date(e.created_at)} · stanje: {fmt(e.balance_after)}</small></div></div>):<p className={s.small}>Nema promena kredita.</p>}</div></section>
         <section className={s.card}><h2>Administratorske promene</h2><div className={s.savedList}>{detail.audit.length?detail.audit.map(e=><div className={s.savedItem} key={e.id}><div><strong>{e.previous_plan.toUpperCase()} → {e.new_plan.toUpperCase()} · {signed(e.delta)}</strong><small>{fmt(e.previous_balance)} → {fmt(e.balance_after)} kredita · {date(e.created_at)}</small><p className={s.small}>{e.reason}</p></div></div>):<p className={s.small}>Još nema evidentiranih administratorskih promena.</p>}</div></section>
         </>}
