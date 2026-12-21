@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {Users,RefreshCw,ChevronLeft,ChevronRight,ShieldCheck,CreditCard,History} from "lucide-react";
 import {ADMIN_ADJUST_MAX,creditLabels,validateAdminMutation,type AdminSnapshot,type AdminMutation} from "@/lib/membership/admin-core";
+import {PLANNED_PACKAGES,proposedPrice} from "@/lib/membership/catalog";
 import s from "../meditation-studio/studio.module.css";
 import a from "./admin.module.css";
 
@@ -71,7 +72,7 @@ export default function AdminPanel(){
         <section className={s.card}>
           <div className={s.cardHead}><div className={s.icon}><CreditCard size={20}/></div><div><h2>Upravljanje nalogom</h2><p>Izaberi korisnika iz liste</p></div></div>
           {!detail?<p className={s.small}>Izaberi nalog da vidiš stanje, paket i istoriju.</p>:<>
-            <div className={a.account}><strong>{detail.user.email}</strong><small>{detail.user.id}</small><div className={a.stats}><div><span>Trenutni paket</span><strong>{detail.user.plan.toUpperCase()}</strong></div><div><span>Testni krediti</span><strong>{fmt(detail.user.balance)}</strong></div></div></div>
+            <div className={a.account}><strong>{detail.user.email}</strong><small>{detail.user.id}</small><div className={a.stats}><div><span>Trenutni paket</span><strong>{detail.user.plan.toUpperCase()}</strong></div><div><span>Testni krediti</span><strong>{fmt(detail.user.balance)}</strong></div></div><p className={s.small}>Predlog članstva: {proposedPrice(detail.user.plan)} mesečno · {fmt(PLANNED_PACKAGES[detail.user.plan].monthlyCredits)} planiranih AI kredita. Promena testnog paketa ne dodeljuje tu kvotu automatski.</p></div>
             <form onSubmit={e=>{e.preventDefault();void submit();}}>
               <fieldset className={a.fields} disabled={controlsLocked||!snapshot?.migrationReady}>
                 <label>Vrsta promene<select value={operation} onChange={e=>setOperation(e.target.value)}><option value="add">Dodaj kredite</option><option value="subtract">Oduzmi kredite</option><option value="plan">Dodeli testni paket</option></select></label>

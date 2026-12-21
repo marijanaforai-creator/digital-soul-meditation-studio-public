@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
-import {customerStorageScope,normalizeMembership,membershipFallback} from "../src/lib/membership/catalog.ts";
+import {customerStorageScope,normalizeMembership,membershipFallback,PLANNED_PACKAGES,proposedPrice} from "../src/lib/membership/catalog.ts";
 
 test("customer local projects use a separate namespace from private studio",()=>{
   assert.notEqual(customerStorageScope("user-a"),"user-a");
@@ -23,4 +23,11 @@ test("migration has account and ledger row policies, trusted adjustments and loc
   assert.match(sql,/for update;/);
   assert.match(sql,/unique\(user_id,request_id\)/);
   assert.match(sql,/if next_balance<0/);
+});
+
+test("planned package catalog stores proposed prices and monthly allowances without granting balance",()=>{
+  assert.deepEqual(PLANNED_PACKAGES,{free:{priceCents:0,monthlyCredits:0},basic:{priceCents:990,monthlyCredits:300},pro:{priceCents:1990,monthlyCredits:900}});
+  assert.match(proposedPrice("basic"),/9,90/);
+  assert.equal(normalizeMembership({plan:"basic",credits:5},[]).credits,5);
+  assert.equal(normalizeMembership({plan:"pro",credits:5},[]).credits,5);
 });
