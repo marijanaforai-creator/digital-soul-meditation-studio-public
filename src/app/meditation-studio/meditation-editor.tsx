@@ -1,6 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
+import {PILOT_SCRIPT_COST,PILOT_TOPIC_LIMIT} from "@/lib/membership/pilot-core";
 import {AudioLines,Check,Download,FileAudio,Music2,Pause,SlidersHorizontal,Sparkles,Upload,AudioWaveform,Mic2,FolderOpen,Save,LibraryBig,Plus,Trash2} from "lucide-react";
 import {DURATIONS,STYLES,MAX_SCRIPT,splitScript,suggestPauses,estimateSeconds,formatTime,editPause} from "@/lib/meditation/script";
 import {AudioPart,DEFAULT_MIX,MixSettings,decodeAudio,renderMix,renderNarration,renderMusicBed,audioBufferToWav,planMixTimeline,applyProductionPreset,type TimelinePart,type ProductionPreset} from "@/lib/meditation/audio";
@@ -23,7 +24,8 @@ function Range({label,value,min,max,step=1,suffix,onChange,disabled}:{label:stri
   return <label className={s.range}><span>{label}<b>{value}{suffix}</b></span><input type="range" value={value} min={min} max={max} step={step} disabled={disabled} onChange={e=>onChange(Number(e.target.value))}/></label>;
 }
 
-export default function MeditationEditor({ready,owner,customer=false,onRecordingLockChange}:{ready:Ready;owner:string;customer?:boolean;onRecordingLockChange?:(active:boolean)=>void}){
+export default function MeditationEditor({ready,owner,customer=false,pilot=null,onRecordingLockChange}:{ready:Ready;owner:string;customer?:boolean;pilot?:{credits:number|null}|null;onRecordingLockChange?:(active:boolean)=>void}){
+  const [pilotBalance,setPilotBalance]=useState<number|null>(pilot?.credits??null);
   const [topic,setTopic]=useState(""),[style,setStyle]=useState<string>(STYLES[0]),[suggestion,setSuggestion]=useState(""),[script,setScript]=useState(""),[pause,setPause]=useState(4);
   const [settings,setSettings]=useState<MixSettings>(DEFAULT_MIX),[code,setCode]=useState(""),[busy,setBusy]=useState(""),[status,setStatus]=useState(""),[error,setError]=useState("");
   const [musicPrompt,setMusicPrompt]=useState(musicSample),[musicDuration,setMusicDuration]=useState(60),[music,setMusic]=useState<Track|null>(null),[imported,setImported]=useState<Track|null>(null);
@@ -88,6 +90,18 @@ export default function MeditationEditor({ready,owner,customer=false,onRecording
     if(!ready.script||!canPay||!text||!begin("Pisanje meditacije"))return;
     try{const r=await api("/api/meditation",{action:"script",mode,text,style,duration:settings.duration});const data=await r.json();if(cancel.current)return;setSuggestion(data.script);setSuggestionFull(mode==="full");setStatus(mode==="full"?"Nova skripta je spremna. Pregledaj je pre prihvatanja.":"Predlog je spreman. Originalni tekst nije promenjen.");}
     catch(e){report(e);}finally{end();}
+  }
+  async function writePilot(){
+    if(!customer||!pilot||pilotBalance===null||pilotBalance<PILOT_SCRIPT_COST||!topic.trim()||topic.length>PILOT_TOPIC_LIMIT||!begin("AI test · pisanje meditacije"))return;
+    try{
+      const response=await fetch("/api/customer-script",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requestId:crypto.randomUUID(),topic:topic.trim(),style}),cache:"no-store",signal:controller.current?.signal});
+      const data=await response.json();
+      setPilotBalance(typeof data.balance==="number"?data.balance:null);
+      if(!response.ok)throw new Error(typeof data.error==="string"?data.error:"Proveri istoriju kredita pre novog pokušaja.");
+      if(typeof data.script!=="string"||!data.script.trim())throw new Error("Nema teksta. Proveri istoriju kredita.");
+      if(cancel.current)return;
+      setSuggestion(data.script);setSuggestionFull(true);setStatus("Predlog je spreman. Pregledaj ga i dodaj u svoju skriptu.");
+    }catch(e){setPilotBalance(null);report(e);}finally{end();}
   }
   function lockRecording(){if(locked.current||recordingLock.current)return false;recordingLock.current=true;setRecordingActive(true);onRecordingLockChange?.(true);setError("");setStatus("");playerRef.current?.pause();return true;}
   function unlockRecording(){recordingLock.current=false;setRecordingActive(false);onRecordingLockChange?.(false);}
@@ -347,7 +361,7 @@ export default function MeditationEditor({ready,owner,customer=false,onRecording
       <div><label htmlFor="access">Privatni pristupni kod</label><input id="access" type="password" autoComplete="off" placeholder="Kod studija (ne API ključ)" value={code} minLength={24} maxLength={256} disabled={disabled} onChange={e=>setCode(e.target.value)}/></div>
       <div className={s.services}><span>AI pisanje: {ready.script?"podešeno":"nije podešeno"}</span><span>AI glas: {ready.voice?"podešeno":"nije podešeno"}</span><span>AI muzika: {ready.music?"ključ podešen":"nije podešeno"}</span></div>
     </section>}
-    <p className={s.small}>{customer?"Besplatna beta: snimanje, sopstveni audio, efekti i WAV izvoz ne troše AI kredite. AI generisanje još nije dostupno.":"AI zahtevi troše kredite na odgovarajućem servisu. Snimanje mikrofonom, učitavanje sopstvenog zvuka, obrada efekata i WAV izvoz rade lokalno bez API ključa. Projekat možeš sačuvati lokalno u odeljku Moji projekti."}</p>
+    <p className={s.small}>{customer?"Besplatna beta: snimanje, sopstveni audio, efekti i WAV izvoz ne troše AI kredite. AI generisanje nije javno dostupno.":"AI zahtevi troše kredite na odgovarajućem servisu. Snimanje mikrofonom, učitavanje sopstvenog zvuka, obrada efekata i WAV izvoz rade lokalno bez API ključa. Projekat možeš sačuvati lokalno u odeljku Moji projekti."}</p>
     <div className={s.activity} aria-live="polite">{busy&&<span>{busy}…</span>}{!busy&&error&&<span role="alert" className={s.activityError}>{error}</span>}{!busy&&!error&&status&&<span>{status}</span>}{busy&&!busy.startsWith("Lokalno čuvanje")&&<button onClick={stop}>Zaustavi</button>}</div>
     <ProductionPresets owner={owner} settings={settings} pause={pause} disabled={disabled} apply={applyPreset}/>
     <div className={s.grid}>
@@ -366,6 +380,15 @@ export default function MeditationEditor({ready,owner,customer=false,onRecording
         </div>
         <MicrophoneRecorder disabled={Boolean(busy)} hasNarration={Boolean(imported)} lock={lockRecording} unlock={unlockRecording} accept={acceptRecording}/>
         {narration&&<div className={s.track}><p><Check size={15}/> Naracija bez muzike i efekata · {formatTime(narration.seconds)}</p>{narration.revision!==revision&&<p>Prikazan je prethodni snimak. Generiši naraciju ponovo da uključiš izmene.</p>}<audio key={narration.url} src={narration.url} controls preload="metadata"/><div className={s.row}><a href={narration.url} download="digital-soul-naracija.wav"><Download size={15}/> Preuzmi naraciju WAV</a></div></div>}
+        {customer&&pilot&&<details className={s.inset} open>
+          <summary className={s.detailsSummary}><Sparkles size={17}/> Test AI pisanja · samo za tvoj nalog</summary>
+          <p className={s.small}>Napiši meditaciju od oko 3 minuta pomoću OpenAI servisa. Svaki novi zahtev rezerviše {PILOT_SCRIPT_COST} internih testnih kredita i može trošiti stvarnu OpenAI kvotu. Ako zahtev ne uspe, rezervaciju proveravamo ručno. AI glas i muzika nisu uključeni.</p>
+          <label>Tema meditacije<input value={topic} maxLength={PILOT_TOPIC_LIMIT} disabled={disabled} onChange={e=>setTopic(e.target.value)} placeholder="Npr. blag početak dana"/></label>
+          <p>Raspoloživo: <strong>{pilotBalance===null?"nepotvrđeno":pilotBalance}</strong> kredita · <a href="/moj-plan">Stanje i istorija</a></p>
+          <button className={s.primary} disabled={disabled||pilotBalance===null||pilotBalance<PILOT_SCRIPT_COST||!topic.trim()} onClick={writePilot}><Sparkles size={17}/> Generiši tekst · {PILOT_SCRIPT_COST} kredita</button>
+          {pilotBalance===null&&<p className={s.small}>Proveri stanje u Moj plan i krediti; osveži studio pre novog zahteva.</p>}
+          {suggestion&&<div className={s.suggestion}><label>AI predlog<textarea rows={8} value={suggestion} maxLength={MAX_SCRIPT} disabled={disabled} onChange={e=>setSuggestion(e.target.value)}/></label><div className={s.row}><button disabled={disabled} onClick={()=>{if(!script.trim()||window.confirm("Zameni postojeći tekst ovim predlogom?"))applySuggestion(true);}}>Koristi predlog</button><button disabled={disabled} onClick={()=>setSuggestion("")}>Odbaci</button></div></div>}
+        </details>}
         {!customer&&<>
         <details className={s.inset}>
           <summary className={s.detailsSummary}><Sparkles size={17}/> AI pisanje i dopuna meditacije {!ready.script&&<span className={s.unavailable}>Nije povezano</span>}</summary>
