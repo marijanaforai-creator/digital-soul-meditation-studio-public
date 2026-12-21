@@ -6,6 +6,7 @@ import {PLANNED_PACKAGES,proposedPrice} from "@/lib/membership/catalog";
 import s from "../meditation-studio/studio.module.css";
 import a from "./admin.module.css";
 import MembershipTest from "./membership-test";
+import UsageReportPanel from "./usage-report";
 
 const fmt=(n:number)=>n.toLocaleString("sr-RS");
 const date=(v:string)=>new Date(v).toLocaleString("sr-RS");
@@ -57,6 +58,7 @@ export default function AdminPanel(){
     {snapshot&&!snapshot.migrationReady&&<p className={s.error}>Pregled je dostupan, ali korekcije čekaju instalaciju SQL datoteke <strong>studio-admin.sql</strong> u Supabase projektu.</p>}
     {error&&<p role="alert" className={s.error}>{error}</p>}
     {notice&&<p role="status" className={a.success}>{notice}</p>}
+    <UsageReportPanel selectedId={detail?.user.id} selectedEmail={detail?.user.email}/>
     <div className={a.columns}>
       <section className={s.card}>
         <div className={s.cardHead}><div className={s.icon}><Users size={20}/></div><div><h2>Korisnički nalozi</h2><p>Do 25 naloga po strani</p></div></div>
