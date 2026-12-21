@@ -33,3 +33,33 @@ export async function executePilot(input:PilotInput,reserve:(id:string)=>Promise
     return {status:502,body:{error:"AI nije vratio upotrebljiv tekst. Testni krediti su rezervisani; proverićemo zahtev u istoriji pre ponavljanja.",balance:result.balance,charged:true,requestId:input.requestId}};
   }
 }
+
+export const PILOT_VOICE_COST=20;
+export const PILOT_VOICE_LIMIT=1000;
+export const PILOT_VOICES=[{id:"talia",label:"Talia — nežan glas"},{id:"darian",label:"Darian — smiren glas"}] as const;
+export type PilotVoiceId=typeof PILOT_VOICES[number]["id"];
+export type VoicePilotInput={requestId:string;text:string;voice:PilotVoiceId};
+export const PILOT_VOICE_AUDIO_LIMIT=3_500_000;
+export function stripPilotPauses(text:string){return text.replace(/\[PAUZA:\s*\d+(?:[.,]\d+)?\s*s\]/gi," ").replace(/[ \t]+/g," ").trim();}
+export function validatePilotVoiceInput(body:unknown):VoicePilotInput|null{
+  if(!body||typeof body!=="object"||Array.isArray(body))return null;
+  const {requestId,text,voice}=body as Record<string,unknown>;
+  if(typeof requestId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId))return null;
+  if(typeof text!=="string"||text.length>PILOT_VOICE_LIMIT||!stripPilotPauses(text)||!PILOT_VOICES.some(v=>v.id===voice))return null;
+  return {requestId,text:stripPilotPauses(text),voice:voice as PilotVoiceId};
+}
+export type VoicePilotResponse={status:200;audio:ArrayBuffer;balance:number;requestId:string}|PilotResponse;
+export async function executeVoicePilot(input:VoicePilotInput,reserve:(id:string)=>Promise<Reservation>,generate:(input:VoicePilotInput)=>Promise<ArrayBuffer>):Promise<VoicePilotResponse>{
+  let result:Reservation;
+  try{result=await reserve(input.requestId);}catch{return {status:503,body:{error:"Stanje kredita nije potvrđeno. Proveri istoriju pre novog pokušaja.",requestId:input.requestId}};}
+  if(result.status==="insufficient")return {status:402,body:{error:"Nema dovoljno kredita za AI glas.",charged:false}};
+  if(result.status==="unavailable")return {status:503,body:{error:"Stanje kredita nije potvrđeno. Proveri istoriju pre novog pokušaja.",requestId:input.requestId}};
+  if(result.status==="duplicate")return {status:409,body:{error:"Ovaj zahtev je već evidentiran. Nije ponovo naplaćen niti poslat AI servisu.",balance:result.balance,charged:false,requestId:input.requestId}};
+  try{
+    const audio=await generate(input);
+    if(!audio.byteLength||audio.byteLength>PILOT_VOICE_AUDIO_LIMIT)throw new Error("Invalid audio");
+    return {status:200,audio,balance:result.balance,requestId:input.requestId};
+  }catch{
+    return {status:502,body:{error:"AI nije vratio upotrebljiv zvuk. Testni krediti su rezervisani; proverićemo istoriju pre ponavljanja zahteva.",balance:result.balance,charged:true,requestId:input.requestId}};
+  }
+}

@@ -23,3 +23,27 @@ test("uncertain provider result is reserved for manual review; no silent refund/
   let calls=0;const outcome=await executePilot(input,async()=>({status:"applied",balance:80}),async()=>{calls++;throw Error("timeout")});
   assert.equal(calls,1);assert.equal(outcome.status,502);assert.equal(outcome.body.charged,true);assert.equal(outcome.body.balance,80);
 });
+
+import {executeVoicePilot,validatePilotVoiceInput,PILOT_VOICE_COST,PILOT_VOICE_AUDIO_LIMIT} from "../src/lib/membership/pilot-core.ts";
+const voiceInput={requestId:input.requestId,text:"Udahni mirno. [PAUZA: 4s] Polako izdahni.",voice:"talia"};
+test("validate stock voice and strip pause markers",()=>{
+  assert.deepEqual(validatePilotVoiceInput(voiceInput),{...voiceInput,text:"Udahni mirno. Polako izdahni."});
+  for(const v of [null,{...voiceInput,voice:"private-id"},{...voiceInput,text:"[PAUZA: 4s]"},{...voiceInput,text:"a".repeat(1001)},{...voiceInput,requestId:"bad"}])assert.equal(validatePilotVoiceInput(v),null);
+  assert.equal(PILOT_VOICE_COST,20);
+});
+test("voice reserves before provider and returns balance and binary audio",async()=>{
+  const steps=[],audio=new ArrayBuffer(10),outcome=await executeVoicePilot(voiceInput,async()=>{steps.push("reserve");return {status:"applied",balance:60}},async()=>{steps.push("generate");return audio});
+  assert.deepEqual(steps,["reserve","generate"]);assert.equal(outcome.status,200);assert.equal(outcome.balance,60);assert.equal(outcome.audio,audio);
+});
+test("voice duplicate, insufficient, and unavailable never contact provider",async()=>{
+  for(const reservation of [{status:"duplicate",balance:60},{status:"insufficient"},{status:"unavailable"}]){
+    let calls=0;const outcome=await executeVoicePilot(voiceInput,async()=>reservation,async()=>{calls++;return new ArrayBuffer(10)});
+    assert.equal(calls,0);assert.ok(outcome.status>=400);
+  }
+});
+test("voice provider failure, empty or oversized audio retains reservation for review",async()=>{
+  for(const generate of [async()=>{throw Error("provider")},async()=>new ArrayBuffer(0),async()=>new ArrayBuffer(PILOT_VOICE_AUDIO_LIMIT+1)]){
+    const outcome=await executeVoicePilot(voiceInput,async()=>({status:"applied",balance:60}),generate);
+    assert.equal(outcome.status,502);assert.equal(outcome.body.balance,60);assert.equal(outcome.body.charged,true);
+  }
+});

@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {PILOT_SCRIPT_COST,PILOT_TOPIC_LIMIT} from "@/lib/membership/pilot-core";
+import {PILOT_SCRIPT_COST,PILOT_TOPIC_LIMIT,PILOT_VOICE_COST,PILOT_VOICE_LIMIT,PILOT_VOICES,stripPilotPauses,type PilotVoiceId} from "@/lib/membership/pilot-core";
 import {AudioLines,Check,Download,FileAudio,Music2,Pause,SlidersHorizontal,Sparkles,Upload,AudioWaveform,Mic2,FolderOpen,Save,LibraryBig,Plus,Trash2} from "lucide-react";
 import {DURATIONS,STYLES,MAX_SCRIPT,splitScript,suggestPauses,estimateSeconds,formatTime,editPause} from "@/lib/meditation/script";
 import {AudioPart,DEFAULT_MIX,MixSettings,decodeAudio,renderMix,renderNarration,renderMusicBed,audioBufferToWav,planMixTimeline,applyProductionPreset,type TimelinePart,type ProductionPreset} from "@/lib/meditation/audio";
@@ -24,8 +24,10 @@ function Range({label,value,min,max,step=1,suffix,onChange,disabled}:{label:stri
   return <label className={s.range}><span>{label}<b>{value}{suffix}</b></span><input type="range" value={value} min={min} max={max} step={step} disabled={disabled} onChange={e=>onChange(Number(e.target.value))}/></label>;
 }
 
-export default function MeditationEditor({ready,owner,customer=false,pilot=null,onRecordingLockChange}:{ready:Ready;owner:string;customer?:boolean;pilot?:{credits:number|null}|null;onRecordingLockChange?:(active:boolean)=>void}){
+export default function MeditationEditor({ready,owner,customer=false,pilot=null,onRecordingLockChange}:{ready:Ready;owner:string;customer?:boolean;pilot?:{credits:number|null;script:boolean;voice:boolean}|null;onRecordingLockChange?:(active:boolean)=>void}){
   const [pilotBalance,setPilotBalance]=useState<number|null>(pilot?.credits??null);
+  const [pilotVoice,setPilotVoice]=useState<PilotVoiceId>("talia"),[pilotVoiceText,setPilotVoiceText]=useState(""),[pilotVoicePreview,setPilotVoicePreview]=useState<Track|null>(null);
+  useEffect(()=>()=>{if(pilotVoicePreview)URL.revokeObjectURL(pilotVoicePreview.url);},[pilotVoicePreview]);
   const [topic,setTopic]=useState(""),[style,setStyle]=useState<string>(STYLES[0]),[suggestion,setSuggestion]=useState(""),[script,setScript]=useState(""),[pause,setPause]=useState(4);
   const [settings,setSettings]=useState<MixSettings>(DEFAULT_MIX),[code,setCode]=useState(""),[busy,setBusy]=useState(""),[status,setStatus]=useState(""),[error,setError]=useState("");
   const [musicPrompt,setMusicPrompt]=useState(musicSample),[musicDuration,setMusicDuration]=useState(60),[music,setMusic]=useState<Track|null>(null),[imported,setImported]=useState<Track|null>(null);
@@ -92,7 +94,7 @@ export default function MeditationEditor({ready,owner,customer=false,pilot=null,
     catch(e){report(e);}finally{end();}
   }
   async function writePilot(){
-    if(!customer||!pilot||pilotBalance===null||pilotBalance<PILOT_SCRIPT_COST||!topic.trim()||topic.length>PILOT_TOPIC_LIMIT||!begin("AI test · pisanje meditacije"))return;
+    if(!customer||!pilot?.script||pilotBalance===null||pilotBalance<PILOT_SCRIPT_COST||!topic.trim()||topic.length>PILOT_TOPIC_LIMIT||!begin("AI test · pisanje meditacije"))return;
     try{
       const response=await fetch("/api/customer-script",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requestId:crypto.randomUUID(),topic:topic.trim(),style}),cache:"no-store",signal:controller.current?.signal});
       const data=await response.json();
@@ -102,6 +104,32 @@ export default function MeditationEditor({ready,owner,customer=false,pilot=null,
       if(cancel.current)return;
       setSuggestion(data.script);setSuggestionFull(true);setStatus("Predlog je spreman. Pregledaj ga i dodaj u svoju skriptu.");
     }catch(e){setPilotBalance(null);report(e);}finally{end();}
+  }
+  async function generateCustomerVoice(){
+    if(!customer||!pilot?.voice||pilotBalance===null||pilotBalance<PILOT_VOICE_COST||!stripPilotPauses(pilotVoiceText)||pilotVoiceText.length>PILOT_VOICE_LIMIT||!begin("AI test · generisanje glasa"))return;
+    try{
+      const response=await fetch("/api/customer-voice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requestId:crypto.randomUUID(),text:pilotVoiceText,voice:pilotVoice}),cache:"no-store",signal:controller.current?.signal});
+      if(!response.ok){const data=await response.json().catch(()=>null);throw new Error(typeof data?.error==="string"?data.error:"Proveri istoriju kredita pre novog pokušaja.");}
+      const balanceHeader=response.headers.get("X-Studio-Balance"),balance=Number(balanceHeader);
+      if(balanceHeader===null||!Number.isSafeInteger(balance)||balance<0)throw new Error("Novo stanje kredita nije potvrđeno. Proveri istoriju.");
+      setPilotBalance(balance);
+      const blob=await response.blob();
+      const buffer=await decodeAudio(await blob.arrayBuffer());
+      if(cancel.current)return;
+      setPilotVoicePreview({url:URL.createObjectURL(blob),name:"digital-soul-ai-"+pilotVoice+".mp3",buffer,blob});
+      setStatus("AI glas je spreman. Preslušaj ga i izaberi Koristi kao naraciju za miks.");
+    }catch(e){setPilotBalance(null);report(e);}finally{end();}
+  }
+  function useCustomerVoice(){
+    if(disabled||!pilotVoicePreview)return;
+    if(imported&&!window.confirm("Zameni postojeću naraciju ovim AI glasom?"))return;
+    setImported({...pilotVoicePreview,url:URL.createObjectURL(pilotVoicePreview.blob)});dirty();
+    setError("");setStatus("AI naracija je spremna za miks. Sačuvaj projekat ili zvuk u biblioteci.");
+  }
+  function copyPilotVoiceText(){
+    const text=stripPilotPauses(script);
+    if(!text||text.length>PILOT_VOICE_LIMIT){setError("Izaberi kraći deo skripte do 1000 znakova i nalepi ga u polje AI glasa.");return;}
+    setPilotVoiceText(text);setError("");
   }
   function lockRecording(){if(locked.current||recordingLock.current)return false;recordingLock.current=true;setRecordingActive(true);onRecordingLockChange?.(true);setError("");setStatus("");playerRef.current?.pause();return true;}
   function unlockRecording(){recordingLock.current=false;setRecordingActive(false);onRecordingLockChange?.(false);}
@@ -280,7 +308,7 @@ export default function MeditationEditor({ready,owner,customer=false,pilot=null,
       setSettings({...DEFAULT_MIX,...p.settings});setMusicPrompt(p.musicPrompt);setMusicDuration(p.musicDuration);setVoiceOptions(p.voiceOptions);
       setOverrides(restoredOverrides);setPerSentence(p.perSentence);selectSegment(0);setVoiceProgress(0);
       speechCache.current=buffers;speechBlobs.current=blobs;
-      setMusic(makeTrack(musicDecoded));setImported(makeTrack(voiceDecoded));
+      setMusic(makeTrack(musicDecoded));setImported(makeTrack(voiceDecoded));setPilotVoicePreview(null);setPilotVoiceText("");
       setExtendedMusic(p.extended?{...p.extended,url:URL.createObjectURL(p.extended.blob)}:null);
       setNarration(p.narration?{...p.narration,url:URL.createObjectURL(p.narration.blob),revision:p.narration.current?nextRevision:-1}:null);
       setResult(p.result?{...p.result,url:URL.createObjectURL(p.result.blob)}:null);
@@ -294,7 +322,7 @@ export default function MeditationEditor({ready,owner,customer=false,pilot=null,
     setActiveProject(null);setProjectName("");setTopic("");setStyle(STYLES[0]);setSuggestion("");setSuggestionFull(false);setScript("");setPause(4);
     setSettings({...DEFAULT_MIX});setMusicPrompt(musicSample);setMusicDuration(60);setVoiceOptions(DEFAULT_VOICE);
     setOverrides({});setPerSentence(false);selectSegment(0);setVoiceProgress(0);speechCache.current.clear();speechBlobs.current.clear();
-    setMusic(null);setImported(null);setExtendedMusic(null);setNarration(null);setResult(null);setResultRevision(-1);dirty();setStatus("");setError("");setStorageNotice("Novi projekat je spreman.");
+    setMusic(null);setImported(null);setPilotVoicePreview(null);setPilotVoiceText("");setExtendedMusic(null);setNarration(null);setResult(null);setResultRevision(-1);dirty();setStatus("");setError("");setStorageNotice("Novi projekat je spreman.");
   }
   async function removeSaved(store:"projects"|"assets",id:string,name:string){
     if(!window.confirm('Obriši "'+name+'"? Ova radnja ne može da se poništi.')||!begin("Lokalno čuvanje · brisanje"))return;
@@ -380,14 +408,26 @@ export default function MeditationEditor({ready,owner,customer=false,pilot=null,
         </div>
         <MicrophoneRecorder disabled={Boolean(busy)} hasNarration={Boolean(imported)} lock={lockRecording} unlock={unlockRecording} accept={acceptRecording}/>
         {narration&&<div className={s.track}><p><Check size={15}/> Naracija bez muzike i efekata · {formatTime(narration.seconds)}</p>{narration.revision!==revision&&<p>Prikazan je prethodni snimak. Generiši naraciju ponovo da uključiš izmene.</p>}<audio key={narration.url} src={narration.url} controls preload="metadata"/><div className={s.row}><a href={narration.url} download="digital-soul-naracija.wav"><Download size={15}/> Preuzmi naraciju WAV</a></div></div>}
-        {customer&&pilot&&<details className={s.inset} open>
+        {customer&&pilot?.script&&<details className={s.inset} open>
           <summary className={s.detailsSummary}><Sparkles size={17}/> Test AI pisanja · samo za tvoj nalog</summary>
-          <p className={s.small}>Napiši meditaciju od oko 3 minuta pomoću OpenAI servisa. Svaki novi zahtev rezerviše {PILOT_SCRIPT_COST} internih testnih kredita i može trošiti stvarnu OpenAI kvotu. Ako zahtev ne uspe, rezervaciju proveravamo ručno. AI glas i muzika nisu uključeni.</p>
+          <p className={s.small}>Napiši meditaciju od oko 3 minuta pomoću OpenAI servisa. Svaki novi zahtev rezerviše {PILOT_SCRIPT_COST} internih testnih kredita i može trošiti stvarnu OpenAI kvotu. Ako zahtev ne uspe, rezervaciju proveravamo ručno. AI muzika za korisnike još nije uključena.</p>
           <label>Tema meditacije<input value={topic} maxLength={PILOT_TOPIC_LIMIT} disabled={disabled} onChange={e=>setTopic(e.target.value)} placeholder="Npr. blag početak dana"/></label>
           <p>Raspoloživo: <strong>{pilotBalance===null?"nepotvrđeno":pilotBalance}</strong> kredita · <a href="/moj-plan">Stanje i istorija</a></p>
           <button className={s.primary} disabled={disabled||pilotBalance===null||pilotBalance<PILOT_SCRIPT_COST||!topic.trim()} onClick={writePilot}><Sparkles size={17}/> Generiši tekst · {PILOT_SCRIPT_COST} kredita</button>
           {pilotBalance===null&&<p className={s.small}>Proveri stanje u Moj plan i krediti; osveži studio pre novog zahteva.</p>}
           {suggestion&&<div className={s.suggestion}><label>AI predlog<textarea rows={8} value={suggestion} maxLength={MAX_SCRIPT} disabled={disabled} onChange={e=>setSuggestion(e.target.value)}/></label><div className={s.row}><button disabled={disabled} onClick={()=>{if(!script.trim()||window.confirm("Zameni postojeći tekst ovim predlogom?"))applySuggestion(true);}}>Koristi predlog</button><button disabled={disabled} onClick={()=>setSuggestion("")}>Odbaci</button></div></div>}
+        </details>}
+        {customer&&pilot?.voice&&<details className={s.inset} open>
+          <summary className={s.detailsSummary}><Mic2 size={17}/> Test AI glasa · samo za tvoj nalog</summary>
+          <p className={s.small}>Izaberi jedan od ponuđenih ElevenLabs AI glasova. Privatni klon Marijaninog glasa nije dostupan ovom alatu.</p>
+          <label>AI glas<select value={pilotVoice} disabled={disabled} onChange={e=>setPilotVoice(e.target.value as PilotVoiceId)}>{PILOT_VOICES.map(v=><option key={v.id} value={v.id}>{v.label}</option>)}</select></label>
+          <label>Tekst za AI glas<textarea rows={5} value={pilotVoiceText} maxLength={PILOT_VOICE_LIMIT} disabled={disabled} onChange={e=>setPilotVoiceText(e.target.value)} placeholder="Npr. Sada udahni polako. Dozvoli sebi da se opustiš."/></label>
+          <div className={s.row}><button disabled={disabled||!script.trim()} onClick={copyPilotVoiceText}>Preuzmi tekst meditacije</button><span>{pilotVoiceText.length} / {PILOT_VOICE_LIMIT} znakova</span></div>
+          <p className={s.small}>Oznake pauza uklanjamo iz teksta; precizno trajanje pauza nije deo ovog testa. Svaki zahtev košta {PILOT_VOICE_COST} internih testnih kredita i može trošiti stvarne ElevenLabs kredite. Neuspele zahteve proveravamo ručno.</p>
+          <p>Raspoloživo: <strong>{pilotBalance===null?"nepotvrđeno":pilotBalance}</strong> kredita · <a href="/moj-plan">Stanje i istorija</a></p>
+          <button className={s.primary} disabled={disabled||pilotBalance===null||pilotBalance<PILOT_VOICE_COST||!stripPilotPauses(pilotVoiceText)} onClick={generateCustomerVoice}><Sparkles size={17}/> Generiši AI glas · {PILOT_VOICE_COST} kredita</button>
+          {pilotBalance===null&&<p className={s.small}>Proveri istoriju kredita i osveži studio pre novog zahteva.</p>}
+          {pilotVoicePreview&&<div className={s.track}><p>{pilotVoicePreview.name} · {formatTime(pilotVoicePreview.buffer.duration)}</p><audio key={pilotVoicePreview.url} src={pilotVoicePreview.url} controls preload="metadata"/><div className={s.row}><button disabled={disabled} onClick={useCustomerVoice}>Koristi kao naraciju</button><a href={pilotVoicePreview.url} download={pilotVoicePreview.name}><Download size={15}/> Preuzmi MP3</a><button disabled={disabled} onClick={()=>setPilotVoicePreview(null)}>Ukloni pregled</button></div></div>}
         </details>}
         {!customer&&<>
         <details className={s.inset}>

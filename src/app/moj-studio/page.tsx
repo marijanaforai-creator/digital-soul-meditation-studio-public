@@ -2,7 +2,7 @@ import Link from "next/link";
 import {redirect} from "next/navigation";
 import {ArrowLeft,AudioWaveform,Mic2} from "lucide-react";
 import {getAuthenticatedUser} from "@/lib/supabase/server";
-import {pilotAvailable} from "@/lib/membership/pilot-server";
+import {pilotAvailable,voicePilotAvailable} from "@/lib/membership/pilot-server";
 import {getMembership} from "@/lib/membership/server";
 import {customerStorageScope} from "@/lib/membership/catalog";
 import MeditationEditor from "../meditation-studio/meditation-editor";
@@ -13,7 +13,8 @@ export const metadata={title:"Moj Meditation Studio — Digital Soul",robots:{in
 export default async function CustomerStudio(){
   const user=await getAuthenticatedUser();
   if(!user)redirect("/prijava");
-  const pilot=pilotAvailable(user.id)?{credits:(await getMembership(user.id)).credits}:null;
+  const script=pilotAvailable(user.id),voice=voicePilotAvailable(user.id);
+  const pilot=script||voice?{credits:(await getMembership(user.id)).credits,script,voice}:null;
   return <main className={s.page}>
     <header className={s.header}><Link href="/radni-prostor"><ArrowLeft size={17}/> Radni prostor</Link><Link href="/moj-plan">Moj plan i krediti</Link><span><AudioWaveform size={22}/> Digital Soul Studio</span></header>
     <div className={s.wrap}>
