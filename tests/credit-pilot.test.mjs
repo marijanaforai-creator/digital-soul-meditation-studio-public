@@ -47,3 +47,31 @@ test("voice provider failure, empty or oversized audio retains reservation for r
     assert.equal(outcome.status,502);assert.equal(outcome.body.balance,60);assert.equal(outcome.body.charged,true);
   }
 });
+
+import {executeMusicPilot,validatePilotMusicInput,pilotMusicCost,PILOT_MUSIC_DURATIONS} from "../src/lib/membership/pilot-core.ts";
+const musicInput={requestId:input.requestId,prompt:"  Nežni klavir bez vokala. ",seconds:30};
+test("music durations have fixed server costs; reject invalid or coerced durations",()=>{
+  assert.deepEqual(PILOT_MUSIC_DURATIONS.map(pilotMusicCost),[30,60,120]);
+  for(const seconds of [0,15,180,"30",null,30.01,NaN])assert.equal(pilotMusicCost(seconds),null);
+});
+test("music prompt and duration validation",()=>{
+  assert.deepEqual(validatePilotMusicInput(musicInput),{...musicInput,prompt:musicInput.prompt.trim()});
+  for(const x of [null,[],{...musicInput,requestId:"bad"},{...musicInput,prompt:" "},{...musicInput,prompt:"x".repeat(1201)},{...musicInput,seconds:"30"},{...musicInput,seconds:300}])assert.equal(validatePilotMusicInput(x),null);
+});
+test("music reserves credits before provider and returns binary plus balance",async()=>{
+  const steps=[],audio=new ArrayBuffer(10);
+  const outcome=await executeMusicPilot(musicInput,async id=>{assert.equal(id,musicInput.requestId);steps.push("reserve");return {status:"applied",balance:30}},async i=>{assert.equal(i.seconds,30);steps.push("generate");return audio});
+  assert.deepEqual(steps,["reserve","generate"]);assert.equal(outcome.status,200);assert.equal(outcome.balance,30);assert.equal(outcome.audio,audio);
+});
+test("music does not call provider for insufficient, duplicated or uncertain reservation",async()=>{
+  for(const result of [{status:"insufficient"},{status:"duplicate",balance:30},{status:"unavailable"}]){
+    let calls=0;const outcome=await executeMusicPilot(musicInput,async()=>result,async()=>{calls++;return new ArrayBuffer(10)});
+    assert.equal(calls,0);assert.ok(outcome.status>=400);
+  }
+});
+test("music provider failure retains reservation for manual review",async()=>{
+  for(const generate of [async()=>{throw Error("timeout")},async()=>new ArrayBuffer(0),async()=>new ArrayBuffer(PILOT_VOICE_AUDIO_LIMIT+1)]){
+    const outcome=await executeMusicPilot(musicInput,async()=>({status:"applied",balance:30}),generate);
+    assert.equal(outcome.status,502);assert.equal(outcome.body.balance,30);assert.equal(outcome.body.charged,true);
+  }
+});

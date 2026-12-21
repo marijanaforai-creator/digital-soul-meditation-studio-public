@@ -1,6 +1,6 @@
 import {createClient} from "@supabase/supabase-js";
 import {isStudioOwner} from "@/lib/supabase/owner";
-import {PILOT_SCRIPT_COST,PILOT_VOICE_COST,PILOT_VOICE_AUDIO_LIMIT,type PilotInput,type VoicePilotInput,type Reservation} from "./pilot-core";
+import {PILOT_SCRIPT_COST,PILOT_VOICE_COST,PILOT_VOICE_AUDIO_LIMIT,pilotMusicCost,type PilotInput,type VoicePilotInput,type MusicPilotInput,type Reservation} from "./pilot-core";
 
 // Only use the legacy key name for the current preview; it was saved before
 // the standard uppercase variable. Never use either key in client code.
@@ -19,12 +19,15 @@ const STOCK_VOICE_IDS={talia:"OZ0L6eISlOejga3XjDFt",darian:"gOupLcAkjEnguROwi4oS
 export function voicePilotAvailable(userId:string|undefined){
   return isStudioOwner(userId)&&Boolean(config()?.eleven)&&!Object.values(STOCK_VOICE_IDS).some(id=>id===process.env.ELEVENLABS_VOICE_ID);
 }
-export async function reservePilot(userId:string,requestId:string,kind:"ai_script"|"ai_voice"="ai_script"):Promise<Reservation>{
+export function musicPilotAvailable(userId:string|undefined){return isStudioOwner(userId)&&Boolean(config()?.eleven);}
+export async function reservePilot(userId:string,requestId:string,kind:"ai_script"|"ai_voice"|"ai_music"="ai_script",musicSeconds?:number):Promise<Reservation>{
   const c=config();
-  if(!c||!(kind==="ai_voice"?voicePilotAvailable(userId):pilotAvailable(userId)))return {status:"unavailable"};
+  if(!c||!(kind==="ai_music"?musicPilotAvailable(userId):kind==="ai_voice"?voicePilotAvailable(userId):pilotAvailable(userId)))return {status:"unavailable"};
+  const cost=kind==="ai_music"?pilotMusicCost(musicSeconds):kind==="ai_voice"?PILOT_VOICE_COST:PILOT_SCRIPT_COST;
+  if(cost===null)return {status:"unavailable"};
   const admin=createClient(c.url,c.secret,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
   try{
-    const {data,error}=await admin.rpc("studio_credit_adjust",{p_user_id:userId,p_request_id:requestId,p_delta:-(kind==="ai_voice"?PILOT_VOICE_COST:PILOT_SCRIPT_COST),p_kind:kind}).abortSignal(AbortSignal.timeout(15000));
+    const {data,error}=await admin.rpc("studio_credit_adjust",{p_user_id:userId,p_request_id:requestId,p_delta:-cost,p_kind:kind}).abortSignal(AbortSignal.timeout(15000));
     if(error)return error.code==="P0001"&&error.message==="Insufficient credits"?{status:"insufficient"}:{status:"unavailable"};
     if(!data||typeof data.applied!=="boolean"||!Number.isSafeInteger(data.balance)||data.balance<0)return {status:"unavailable"};
     return {status:data.applied?"applied":"duplicate",balance:data.balance};
@@ -55,6 +58,19 @@ export async function generatePilotVoice(input:VoicePilotInput){
     body:JSON.stringify({text:input.text,model_id:"eleven_v3",language_code:"sr",voice_settings:{stability:0.5}}),
     cache:"no-store",signal:AbortSignal.timeout(45000)
   });
+  return readPilotAudio(response);
+}
+export async function generatePilotMusic(input:MusicPilotInput){
+  const c=config();
+  if(!c?.eleven||pilotMusicCost(input.seconds)===null)throw new Error("Unavailable");
+  const response=await fetch("https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128",{
+    method:"POST",headers:{"xi-api-key":c.eleven,"Content-Type":"application/json",Accept:"audio/mpeg"},
+    body:JSON.stringify({prompt:input.prompt,music_length_ms:input.seconds*1000,model_id:"music_v2",force_instrumental:true}),
+    cache:"no-store",signal:AbortSignal.timeout(110000)
+  });
+  return readPilotAudio(response);
+}
+async function readPilotAudio(response:Response){
   if(!response.ok||!response.headers.get("content-type")?.startsWith("audio/mpeg")||!response.body)throw new Error("Provider failed");
   const reader=response.body.getReader();let size=0;const chunks:Uint8Array[]=[];
   try{

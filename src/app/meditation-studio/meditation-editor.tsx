@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {PILOT_SCRIPT_COST,PILOT_TOPIC_LIMIT,PILOT_VOICE_COST,PILOT_VOICE_LIMIT,PILOT_VOICES,stripPilotPauses,type PilotVoiceId} from "@/lib/membership/pilot-core";
+import {PILOT_SCRIPT_COST,PILOT_TOPIC_LIMIT,PILOT_VOICE_COST,PILOT_VOICE_LIMIT,PILOT_VOICES,PILOT_MUSIC_DURATIONS,PILOT_MUSIC_LIMIT,pilotMusicCost,stripPilotPauses,type PilotVoiceId} from "@/lib/membership/pilot-core";
 import {AudioLines,Check,Download,FileAudio,Music2,Pause,SlidersHorizontal,Sparkles,Upload,AudioWaveform,Mic2,FolderOpen,Save,LibraryBig,Plus,Trash2} from "lucide-react";
 import {DURATIONS,STYLES,MAX_SCRIPT,splitScript,suggestPauses,estimateSeconds,formatTime,editPause} from "@/lib/meditation/script";
 import {AudioPart,DEFAULT_MIX,MixSettings,decodeAudio,renderMix,renderNarration,renderMusicBed,audioBufferToWav,planMixTimeline,applyProductionPreset,type TimelinePart,type ProductionPreset} from "@/lib/meditation/audio";
@@ -24,13 +24,13 @@ function Range({label,value,min,max,step=1,suffix,onChange,disabled}:{label:stri
   return <label className={s.range}><span>{label}<b>{value}{suffix}</b></span><input type="range" value={value} min={min} max={max} step={step} disabled={disabled} onChange={e=>onChange(Number(e.target.value))}/></label>;
 }
 
-export default function MeditationEditor({ready,owner,customer=false,pilot=null,onRecordingLockChange}:{ready:Ready;owner:string;customer?:boolean;pilot?:{credits:number|null;script:boolean;voice:boolean}|null;onRecordingLockChange?:(active:boolean)=>void}){
+export default function MeditationEditor({ready,owner,customer=false,pilot=null,onRecordingLockChange}:{ready:Ready;owner:string;customer?:boolean;pilot?:{credits:number|null;script:boolean;voice:boolean;music:boolean}|null;onRecordingLockChange?:(active:boolean)=>void}){
   const [pilotBalance,setPilotBalance]=useState<number|null>(pilot?.credits??null);
   const [pilotVoice,setPilotVoice]=useState<PilotVoiceId>("talia"),[pilotVoiceText,setPilotVoiceText]=useState(""),[pilotVoicePreview,setPilotVoicePreview]=useState<Track|null>(null);
   useEffect(()=>()=>{if(pilotVoicePreview)URL.revokeObjectURL(pilotVoicePreview.url);},[pilotVoicePreview]);
   const [topic,setTopic]=useState(""),[style,setStyle]=useState<string>(STYLES[0]),[suggestion,setSuggestion]=useState(""),[script,setScript]=useState(""),[pause,setPause]=useState(4);
   const [settings,setSettings]=useState<MixSettings>(DEFAULT_MIX),[code,setCode]=useState(""),[busy,setBusy]=useState(""),[status,setStatus]=useState(""),[error,setError]=useState("");
-  const [musicPrompt,setMusicPrompt]=useState(musicSample),[musicDuration,setMusicDuration]=useState(60),[music,setMusic]=useState<Track|null>(null),[imported,setImported]=useState<Track|null>(null);
+  const [musicPrompt,setMusicPrompt]=useState(musicSample),[musicDuration,setMusicDuration]=useState(customer?30:60),[music,setMusic]=useState<Track|null>(null),[imported,setImported]=useState<Track|null>(null);
   const [extendedMusic,setExtendedMusic]=useState<{url:string;seconds:number;blob:Blob}|null>(null);
   useEffect(()=>()=>{if(extendedMusic)URL.revokeObjectURL(extendedMusic.url);},[extendedMusic]);
   const [result,setResult]=useState<{url:string;seconds:number;rate:number;blob:Blob}|null>(null),[revision,setRevision]=useState(0),[resultRevision,setResultRevision]=useState(-1);
@@ -137,6 +137,24 @@ export default function MeditationEditor({ready,owner,customer=false,pilot=null,
   async function upload(file:File|undefined,kind:"music"|"voice"){
     if(!file||!begin("Učitavanje zvuka"))return;
     try{if(file.size>80*1024*1024)throw new Error("Izaberi audio fajl do 80 MB.");const buffer=await decodeAudio(await file.arrayBuffer());if(buffer.duration>2100)throw new Error("Audio fajl je duži od 35 minuta.");if(cancel.current)return;const track={url:URL.createObjectURL(file),name:file.name,buffer,blob:file};if(kind==="music"){setMusic(track);setExtendedMusic(null);}else setImported(track);dirty();setStatus("Audio je učitan. Možeš da ga preslušaš i miksuješ.");}catch(e){report(e);}finally{end();}
+  }
+  async function generateCustomerMusic(){
+    const cost=pilotMusicCost(musicDuration);
+    if(!customer||!pilot?.music||pilotBalance===null||cost===null||pilotBalance<cost||!musicPrompt.trim()||musicPrompt.length>PILOT_MUSIC_LIMIT||disabled)return;
+    if(music&&!window.confirm("Nova AI podloga troši "+cost+" testnih kredita i zameniće trenutnu muziku ako generisanje uspe. Nastavi?"))return;
+    if(!begin("AI test · generisanje muzike"))return;
+    try{
+      const response=await fetch("/api/customer-music",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requestId:crypto.randomUUID(),prompt:musicPrompt,seconds:musicDuration}),cache:"no-store",signal:controller.current?.signal});
+      if(!response.ok){const data=await response.json().catch(()=>null);throw new Error(typeof data?.error==="string"?data.error:"Proveri istoriju kredita pre novog pokušaja.");}
+      const balanceHeader=response.headers.get("X-Studio-Balance"),balance=Number(balanceHeader);
+      if(balanceHeader===null||!Number.isSafeInteger(balance)||balance<0)throw new Error("Novo stanje kredita nije potvrđeno. Proveri istoriju.");
+      setPilotBalance(balance);
+      const blob=await response.blob();
+      const buffer=await decodeAudio(await blob.arrayBuffer());
+      if(cancel.current)return;
+      setMusic({url:URL.createObjectURL(blob),name:"digital-soul-ai-podloga.mp3",buffer,blob});setExtendedMusic(null);dirty();
+      setStatus("AI podloga je spremna za preslušavanje i miks. Produži je lokalno na 5 ili 10 minuta bez novih kredita.");
+    }catch(e){setPilotBalance(null);report(e);}finally{end();}
   }
   async function generateMusic(){
     if(!ready.music||!canPay||!musicPrompt.trim()||!begin("Generisanje muzike"))return;
@@ -320,7 +338,7 @@ export default function MeditationEditor({ready,owner,customer=false,pilot=null,
   function newProject(){
     if(disabled||!window.confirm("Započni novi projekat? Pre toga sačuvaj sve što želiš da zadržiš."))return;
     setActiveProject(null);setProjectName("");setTopic("");setStyle(STYLES[0]);setSuggestion("");setSuggestionFull(false);setScript("");setPause(4);
-    setSettings({...DEFAULT_MIX});setMusicPrompt(musicSample);setMusicDuration(60);setVoiceOptions(DEFAULT_VOICE);
+    setSettings({...DEFAULT_MIX});setMusicPrompt(musicSample);setMusicDuration(customer?30:60);setVoiceOptions(DEFAULT_VOICE);
     setOverrides({});setPerSentence(false);selectSegment(0);setVoiceProgress(0);speechCache.current.clear();speechBlobs.current.clear();
     setMusic(null);setImported(null);setPilotVoicePreview(null);setPilotVoiceText("");setExtendedMusic(null);setNarration(null);setResult(null);setResultRevision(-1);dirty();setStatus("");setError("");setStorageNotice("Novi projekat je spreman.");
   }
@@ -410,7 +428,7 @@ export default function MeditationEditor({ready,owner,customer=false,pilot=null,
         {narration&&<div className={s.track}><p><Check size={15}/> Naracija bez muzike i efekata · {formatTime(narration.seconds)}</p>{narration.revision!==revision&&<p>Prikazan je prethodni snimak. Generiši naraciju ponovo da uključiš izmene.</p>}<audio key={narration.url} src={narration.url} controls preload="metadata"/><div className={s.row}><a href={narration.url} download="digital-soul-naracija.wav"><Download size={15}/> Preuzmi naraciju WAV</a></div></div>}
         {customer&&pilot?.script&&<details className={s.inset} open>
           <summary className={s.detailsSummary}><Sparkles size={17}/> Test AI pisanja · samo za tvoj nalog</summary>
-          <p className={s.small}>Napiši meditaciju od oko 3 minuta pomoću OpenAI servisa. Svaki novi zahtev rezerviše {PILOT_SCRIPT_COST} internih testnih kredita i može trošiti stvarnu OpenAI kvotu. Ako zahtev ne uspe, rezervaciju proveravamo ručno. AI muzika za korisnike još nije uključena.</p>
+          <p className={s.small}>Napiši meditaciju od oko 3 minuta pomoću OpenAI servisa. Svaki novi zahtev rezerviše {PILOT_SCRIPT_COST} internih testnih kredita i može trošiti stvarnu OpenAI kvotu. Ako zahtev ne uspe, rezervaciju proveravamo ručno.</p>
           <label>Tema meditacije<input value={topic} maxLength={PILOT_TOPIC_LIMIT} disabled={disabled} onChange={e=>setTopic(e.target.value)} placeholder="Npr. blag početak dana"/></label>
           <p>Raspoloživo: <strong>{pilotBalance===null?"nepotvrđeno":pilotBalance}</strong> kredita · <a href="/moj-plan">Stanje i istorija</a></p>
           <button className={s.primary} disabled={disabled||pilotBalance===null||pilotBalance<PILOT_SCRIPT_COST||!topic.trim()} onClick={writePilot}><Sparkles size={17}/> Generiši tekst · {PILOT_SCRIPT_COST} kredita</button>
@@ -468,6 +486,16 @@ export default function MeditationEditor({ready,owner,customer=false,pilot=null,
       <div className={s.right}>
         <section className={s.card}>
           <div className={s.cardHead}><span className={s.icon}><Music2 size={21}/></span><div><h2>Muzička podloga</h2><p>{customer?"Učitaj muziku za koju imaš pravo korišćenja.":"Instrumentalna AI muzika ili tvoj postojeći audio."}</p></div></div>
+          {customer&&pilot?.music&&<details className={s.inset} open>
+            <summary className={s.detailsSummary}><Music2 size={17}/> Test AI muzike · samo za tvoj nalog</summary>
+            <label>Opis instrumentalne podloge<textarea rows={4} value={musicPrompt} maxLength={PILOT_MUSIC_LIMIT} disabled={disabled} onChange={e=>setMusicPrompt(e.target.value)} placeholder="Npr. nežni klavir, topla ambijentalna muzika, bez vokala i naglih promena"/></label>
+            <label>Trajanje AI originala<select value={musicDuration} disabled={disabled} onChange={e=>setMusicDuration(Number(e.target.value))}>{PILOT_MUSIC_DURATIONS.map(seconds=><option key={seconds} value={seconds}>{seconds===30?"30 sekundi":seconds===60?"1 minut":"2 minuta"} · {pilotMusicCost(seconds)} kredita</option>)}</select></label>
+            <p className={s.small}>Ovo su interni testni krediti. Svako novo generisanje može trošiti stvarne ElevenLabs kredite; neuspele zahteve proveravamo ručno. Koristi opis originalne muzike, bez imena izvođača i postojećih pesama.</p>
+            <p>Raspoloživo: <strong>{pilotBalance===null?"nepotvrđeno":pilotBalance}</strong> kredita · <a href="/moj-plan">Stanje i istorija</a></p>
+            <button className={s.primary} disabled={disabled||pilotBalance===null||pilotMusicCost(musicDuration)===null||pilotBalance<(pilotMusicCost(musicDuration)??Infinity)||!musicPrompt.trim()} onClick={generateCustomerMusic}><Sparkles size={16}/> Generiši AI muziku · {pilotMusicCost(musicDuration)??"—"} kredita</button>
+            {pilotBalance===null&&<p className={s.small}>Proveri istoriju i osveži studio pre novog zahteva.</p>}
+            <p className={s.small}>Preuzmi original ispod, produži ga na 5 ili 10 minuta ili ga ponavljaj do kraja cele meditacije bez dodatnih AI kredita.</p>
+          </details>}
           {!customer&&<>
           <label>Opis AI muzike<textarea rows={3} value={musicPrompt} maxLength={1200} disabled={disabled} onChange={e=>setMusicPrompt(e.target.value)}/></label>
           <label>Trajanje AI originala<select aria-label="Dužina AI originala" value={musicDuration} disabled={disabled} onChange={e=>setMusicDuration(Number(e.target.value))}><option value={30}>30 sekundi</option><option value={60}>1 minut</option><option value={120}>2 minuta</option></select></label><div className={s.row}><button className={s.primary} disabled={disabled||!ready.music||!canPay||!musicPrompt.trim()} onClick={generateMusic}><Sparkles size={16}/> Generiši AI muziku</button></div>{musicBlock&&<p className={s.blockReason}>{musicBlock}</p>}<p className={s.small}>AI generiše original od 30, 60 ili 120 sekundi. Ispod ga lokalno produži na 5 ili 10 minuta bez dodatnih AI kredita.</p></>}
@@ -479,7 +507,7 @@ export default function MeditationEditor({ready,owner,customer=false,pilot=null,
             <label className={s.check}><input type="checkbox" checked={settings.musicRepeat} disabled={disabled} onChange={e=>mix("musicRepeat",e.target.checked)}/> Ponavljaj podlogu do kraja meditacije</label>
             <p className={s.small}>{settings.musicRepeat?"Podloga se ponavlja dužim, blagim prelazima do stvarnog kraja meditacije. Pri ponavljanju se po potrebi preskaču tihi rubovi originala. Izabrano trajanje važi za poseban WAV izvoz, bez novog AI zahteva.":settings.musicBedSeconds?"Podloga traje do "+settings.musicBedSeconds/60+" minuta ili do kraja kraćeg miksa. Ostatak meditacije ostaje bez muzike.":"Originalna muzika svira samo jednom i završava se postepeno."}</p>
             <button disabled={disabled||!music||settings.musicBedSeconds===0} onClick={extendMusic}><AudioWaveform size={16}/> Napravi podlogu bez AI kredita</button>
-            {!music&&<p className={s.small}>{customer?"Najpre učitaj izvornu muziku.":"Najpre generiši ili učitaj izvornu muziku."}</p>}
+            {!music&&<p className={s.small}>{customer&&!pilot?.music?"Najpre učitaj izvornu muziku.":"Najpre generiši ili učitaj izvornu muziku."}</p>}
             {extendedMusic&&<div className={s.track}><p><Check size={15}/> Lokalna podloga · {formatTime(extendedMusic.seconds)}</p><audio key={extendedMusic.url} src={extendedMusic.url} controls preload="metadata"/><div className={s.row}><a href={extendedMusic.url} download={`digital-soul-podloga-${Math.round(extendedMusic.seconds/60)}min.wav`}><Download size={15}/> Preuzmi produženu podlogu</a><button disabled={disabled} onClick={()=>setExtendedMusic(null)}>Ukloni produženi snimak</button></div></div>}
           </div>
           <div className={s.controls}><Range label="Jačina muzike" value={settings.musicLevel} min={0} max={60} suffix="%" onChange={v=>mix("musicLevel",v)} disabled={disabled}/><Range label="Postepeni ulaz" value={settings.fadeIn} min={0} max={20} suffix=" s" onChange={v=>mix("fadeIn",v)} disabled={disabled}/><Range label="Postepeni završetak" value={settings.fadeOut} min={0} max={30} suffix=" s" onChange={v=>mix("fadeOut",v)} disabled={disabled}/><label className={s.check}><input type="checkbox" checked={settings.duck} disabled={disabled} onChange={e=>mix("duck",e.target.checked)}/> Blago stišaj muziku tokom govora</label></div><p className={s.small}>Isključi ovo za potpuno ravnomernu jačinu podloge. Ako čuješ šum, prvo preslušaj originalnu muziku iznad — obrada ne uklanja šum koji je već snimljen u izvoru.</p>

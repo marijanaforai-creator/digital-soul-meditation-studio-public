@@ -48,11 +48,26 @@ export function validatePilotVoiceInput(body:unknown):VoicePilotInput|null{
   if(typeof text!=="string"||text.length>PILOT_VOICE_LIMIT||!stripPilotPauses(text)||!PILOT_VOICES.some(v=>v.id===voice))return null;
   return {requestId,text:stripPilotPauses(text),voice:voice as PilotVoiceId};
 }
-export type VoicePilotResponse={status:200;audio:ArrayBuffer;balance:number;requestId:string}|PilotResponse;
-export async function executeVoicePilot(input:VoicePilotInput,reserve:(id:string)=>Promise<Reservation>,generate:(input:VoicePilotInput)=>Promise<ArrayBuffer>):Promise<VoicePilotResponse>{
+export const PILOT_MUSIC_LIMIT=1200;
+export const PILOT_MUSIC_DURATIONS=[30,60,120] as const;
+export type PilotMusicDuration=typeof PILOT_MUSIC_DURATIONS[number];
+export type MusicPilotInput={requestId:string;prompt:string;seconds:PilotMusicDuration};
+export function pilotMusicCost(seconds:unknown):number|null{
+  return typeof seconds==="number"&&PILOT_MUSIC_DURATIONS.some(v=>v===seconds)?seconds:null;
+}
+export function validatePilotMusicInput(body:unknown):MusicPilotInput|null{
+  if(!body||typeof body!=="object"||Array.isArray(body))return null;
+  const {requestId,prompt,seconds}=body as Record<string,unknown>;
+  if(typeof requestId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId))return null;
+  if(typeof prompt!=="string"||!prompt.trim()||prompt.length>PILOT_MUSIC_LIMIT||pilotMusicCost(seconds)===null)return null;
+  return {requestId,prompt:prompt.trim(),seconds:seconds as PilotMusicDuration};
+}
+export type AudioPilotResponse={status:200;audio:ArrayBuffer;balance:number;requestId:string}|PilotResponse;
+export type VoicePilotResponse=AudioPilotResponse;
+async function executeAudioPilot<T extends {requestId:string}>(input:T,reserve:(id:string)=>Promise<Reservation>,generate:(input:T)=>Promise<ArrayBuffer>,label:string):Promise<AudioPilotResponse>{
   let result:Reservation;
   try{result=await reserve(input.requestId);}catch{return {status:503,body:{error:"Stanje kredita nije potvrđeno. Proveri istoriju pre novog pokušaja.",requestId:input.requestId}};}
-  if(result.status==="insufficient")return {status:402,body:{error:"Nema dovoljno kredita za AI glas.",charged:false}};
+  if(result.status==="insufficient")return {status:402,body:{error:"Nema dovoljno kredita za "+label+".",charged:false}};
   if(result.status==="unavailable")return {status:503,body:{error:"Stanje kredita nije potvrđeno. Proveri istoriju pre novog pokušaja.",requestId:input.requestId}};
   if(result.status==="duplicate")return {status:409,body:{error:"Ovaj zahtev je već evidentiran. Nije ponovo naplaćen niti poslat AI servisu.",balance:result.balance,charged:false,requestId:input.requestId}};
   try{
@@ -62,4 +77,11 @@ export async function executeVoicePilot(input:VoicePilotInput,reserve:(id:string
   }catch{
     return {status:502,body:{error:"AI nije vratio upotrebljiv zvuk. Testni krediti su rezervisani; proverićemo istoriju pre ponavljanja zahteva.",balance:result.balance,charged:true,requestId:input.requestId}};
   }
+}
+
+export function executeVoicePilot(input:VoicePilotInput,reserve:(id:string)=>Promise<Reservation>,generate:(input:VoicePilotInput)=>Promise<ArrayBuffer>):Promise<VoicePilotResponse>{
+  return executeAudioPilot(input,reserve,generate,"AI glas");
+}
+export function executeMusicPilot(input:MusicPilotInput,reserve:(id:string)=>Promise<Reservation>,generate:(input:MusicPilotInput)=>Promise<ArrayBuffer>):Promise<AudioPilotResponse>{
+  return executeAudioPilot(input,reserve,generate,"AI muziku");
 }
